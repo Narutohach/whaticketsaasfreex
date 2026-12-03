@@ -29,6 +29,7 @@ import { getInitials } from "../../helpers/getInitials";
 import ContactModal from "../ContactModal";
 import useTicketNotes from "../../hooks/useTicketNotes";
 import toastError from "../../errors/toastError";
+import { formatPhone, formatContactNumber } from "../../utils/formatPhone";
 
 const useStyles = makeStyles((theme) => ({
   crmRoot: {
@@ -178,6 +179,16 @@ const ContactCrmPanel = ({ contact, ticket, onClose }) => {
     }
   }, [ticket?.id, ticket?.contactId]);
 
+  // Nota interna enviada pela aba "Nota Interna (Privada)" do chat.
+  useEffect(() => {
+    if (!ticket?.id || !ticket?.contactId) return undefined;
+    const onNoteSaved = (e) => {
+      if (String(e.detail?.ticketId) === String(ticket.id)) loadNotes();
+    };
+    window.addEventListener("ticket-note-saved", onNoteSaved);
+    return () => window.removeEventListener("ticket-note-saved", onNoteSaved);
+  }, [ticket?.id, ticket?.contactId]);
+
   const loadNotes = async () => {
     setLoadingNotes(true);
     try {
@@ -265,7 +276,7 @@ const ContactCrmPanel = ({ contact, ticket, onClose }) => {
         </Typography>
 
         <Typography className={classes.contactNumber}>
-          {contact?.number}
+          {formatContactNumber(contact)}
           <IconButton
             size="small"
             onClick={() => copyToClipboard(contact?.number)}

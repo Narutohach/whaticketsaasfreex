@@ -38,30 +38,34 @@ export const createSubscription = async (
     throw new AppError("Validation fails", 400);
   }
 
-  const {
-    firstName,
-    price,
-    users,
-    connections,
-    address2,
-    city,
-    state,
-    zipcode,
-    country,
-    plan,
-    invoiceId
-  } = req.body;
-  
+  const { invoiceId } = req.body;
+
+  // A fatura tem que ser da empresa logada, e o valor cobrado vem DELA — não
+  // do `price` enviado pelo navegador. Antes, qualquer empresa podia gerar um
+  // Pix de R$ 1 apontando para a própria fatura (ou para a de outra empresa),
+  // e o webhook marcava a fatura como paga e estendia o vencimento em 30 dias.
+  const invoice = await Invoices.findOne({ where: { id: invoiceId, companyId } });
+  if (!invoice) {
+    throw new AppError("ERR_INVOICE_NOT_FOUND", 404);
+  }
+  if (invoice.status === "paid") {
+    throw new AppError("ERR_INVOICE_ALREADY_PAID", 400);
+  }
+
+  const amount = Number(invoice.value);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AppError("ERR_INVOICE_INVALID_VALUE", 400);
+  }
 
   const body = {
     calendario: {
       expiracao: 3600
     },
     valor: {
-      original: price.toLocaleString("pt-br", { minimumFractionDigits: 2 }).replace(",", ".")
+      original: amount.toFixed(2)
     },
     chave: process.env.GERENCIANET_PIX_KEY,
-    solicitacaoPagador: `#Fatura:${invoiceId}`
+    solicitacaoPagador: `#Fatura:${invoice.id}`
     };
   try {
     const pix = await gerencianet.pixCreateImmediateCharge(null, body);
@@ -69,12 +73,6 @@ export const createSubscription = async (
     const qrcode = await gerencianet.pixGenerateQRCode({
       id: pix.loc.id
     });
-
-    const updateCompany = await Company.findOne();
-
-    if (!updateCompany) {
-      throw new AppError("Company not found", 404);
-    }
 
 
 /*     await Subscriptions.create({
@@ -203,6 +201,17 @@ const processPixPayment = async (
   // checagem cada reenvio estendia o vencimento em outros 30 dias.
   if (invoice.status === "paid") {
     logger.info(`Pix ${pix?.txid}: fatura ${invoice.id} já estava paga.`);
+    return;
+  }
+
+  // Defesa em profundidade: mesmo que uma cobrança com valor menor tenha sido
+  // criada (versões antigas aceitavam o valor do navegador), só quita a
+  // fatura se o valor efetivamente pago cobrir o da fatura.
+  const paid = Number(detahe.valor?.original ?? pix?.valor);
+  if (!Number.isFinite(paid) || paid + 0.005 < Number(invoice.value)) {
+    logger.warn(
+      `Pix ${pix?.txid}: valor pago ${paid} menor que a fatura ${invoice.id} (${invoice.value}); não quitada.`
+    );
     return;
   }
 

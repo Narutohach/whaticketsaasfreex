@@ -1,9 +1,14 @@
 import { ChannelProvider } from "./ChannelProvider";
 import { BaileysChannelProvider } from "./BaileysChannelProvider";
-import { MetaCloudApiChannelProvider } from "./MetaCloudApiChannelProvider";
+import {
+  MetaCloudApiChannelProvider,
+  resolveApiVersion
+} from "./MetaCloudApiChannelProvider";
 import Whatsapp from "../../models/Whatsapp";
 import AppError from "../../errors/AppError";
 import { decrypt } from "../../helpers/crypto";
+
+export { resolveApiVersion };
 
 export class ChannelProviderFactory {
   static getProvider(whatsapp: Whatsapp): ChannelProvider {
@@ -19,7 +24,7 @@ export class ChannelProviderFactory {
         phoneNumberId: whatsapp.phoneNumberId,
         wabaId: whatsapp.wabaId,
         accessToken,
-        apiVersion: (whatsapp as any).apiVersion || "v20.0"
+        apiVersion: resolveApiVersion(whatsapp.apiVersion)
       });
     }
 

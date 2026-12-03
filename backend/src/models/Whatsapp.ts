@@ -148,6 +148,12 @@ class Whatsapp extends Model<Whatsapp> {
   @Column
   expiresInactiveMessage: string;
 
+  // Quem vê os contatos desta conexão: "company" (todos) ou "queues" (só
+  // admin e quem atende as filas dela). Ver helpers/ContactVisibility.ts.
+  @Default("company")
+  @Column
+  contactsVisibility: string;
+
   @Column
   phoneNumberId: string;
 
@@ -157,6 +163,14 @@ class Whatsapp extends Model<Whatsapp> {
   @Default("v20.0")
   @Column
   apiVersion: string;
+
+  // App da Meta do próprio cliente: App Secret (criptografado) para validar a
+  // assinatura dos webhooks e verify token para o cadastro do webhook.
+  @Column(DataType.TEXT)
+  metaAppSecret: string;
+
+  @Column
+  metaVerifyToken: string;
 }
 
 export default Whatsapp;

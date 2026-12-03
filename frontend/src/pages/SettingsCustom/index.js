@@ -27,24 +27,41 @@ import OnlyForSuperUser from "../../components/OnlyForSuperUser";
 const useStyles = makeStyles((theme) => ({
   root: {
     flex: 1,
-    backgroundColor: theme.palette.background.paper,
   },
   mainPaper: {
     ...theme.scrollbarStyles,
-    overflowY: "scroll",
+    overflowY: "auto",
     flex: 1,
+    borderRadius: 16,
+    border:
+      theme.palette.mode === "dark"
+        ? "1px solid rgba(255, 255, 255, 0.07)"
+        : "1px solid #e2e8f0",
+    backgroundColor:
+      theme.palette.mode === "dark" ? "rgba(15, 23, 42, 0.55)" : "#f8fafc",
+    boxShadow: "none",
   },
   tab: {
-    backgroundColor: theme.palette.options,
-    borderRadius: 4,
+    backgroundColor:
+      theme.palette.mode === "dark" ? "rgba(30, 41, 59, 0.75)" : "#ffffff",
+    borderBottom:
+      theme.palette.mode === "dark"
+        ? "1px solid rgba(255, 255, 255, 0.07)"
+        : "1px solid #e2e8f0",
+    padding: "4px 12px 0",
+    "& .MuiTab-root": {
+      textTransform: "none",
+      fontWeight: 700,
+      fontSize: "0.86rem",
+      minHeight: 46,
+    },
   },
   paper: {
-    ...theme.scrollbarStyles,
-    overflowY: "scroll",
-    padding: theme.spacing(2),
+    padding: theme.spacing(3),
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     width: "100%",
+    backgroundColor: "transparent",
   },
   container: {
     width: "100%",

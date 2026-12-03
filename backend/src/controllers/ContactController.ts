@@ -15,6 +15,8 @@ import CheckContactNumber from "../services/WbotServices/CheckNumber";
 import CheckIsValidContact from "../services/WbotServices/CheckIsValidContact";
 import GetProfilePicUrl from "../services/WbotServices/GetProfilePicUrl";
 import AppError from "../errors/AppError";
+import ContactDeleteImpactService from "../services/ContactServices/ContactDeleteImpactService";
+import { hiddenContactWhatsappIds } from "../helpers/ContactVisibility";
 import SimpleListService, {
   SearchContactParams
 } from "../services/ContactServices/SimpleListService";
@@ -47,10 +49,17 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const { searchParam, pageNumber } = req.query as IndexQuery;
   const { companyId } = req.user;
 
+  const hiddenWhatsappIds = await hiddenContactWhatsappIds(
+    req.user.id,
+    req.user.profile,
+    companyId
+  );
+
   const { contacts, count, hasMore } = await ListContactsService({
     searchParam,
     pageNumber,
-    companyId
+    companyId,
+    hiddenWhatsappIds
   });
 
   return res.json({ contacts, count, hasMore });
@@ -158,12 +167,16 @@ export const update = async (
     throw new AppError(err.message);
   }
 
-  await CheckIsValidContact(contactData.number, companyId);
-  const validNumber = await CheckContactNumber(contactData.number, companyId);
-  const number = validNumber.jid.replace(/\D/g, "");
-  contactData.number = number;
-
   const { contactId } = req.params;
+
+  // Só consulta o WhatsApp quando o número de fato mudou: editar nome, e-mail
+  // ou campos extras não depende de conexão ativa.
+  const currentContact = await ShowContactService(contactId, companyId);
+  if (contactData.number && contactData.number !== currentContact.number) {
+    await CheckIsValidContact(contactData.number, companyId);
+    const validNumber = await CheckContactNumber(contactData.number, companyId);
+    contactData.number = validNumber.jid.replace(/\D/g, "");
+  }
 
   const contact = await UpdateContactService({
     contactData,
@@ -228,7 +241,12 @@ export const list = async (req: Request, res: Response): Promise<Response> => {
   const { name } = req.query as unknown as SearchContactParams;
   const { companyId } = req.user;
 
-  const contacts = await SimpleListService({ name, companyId });
+  const hiddenWhatsappIds = await hiddenContactWhatsappIds(
+    req.user.id,
+    req.user.profile,
+    companyId
+  );
+  const contacts = await SimpleListService({ name, companyId, hiddenWhatsappIds });
 
   return res.json(contacts);
 };
@@ -278,3 +296,19 @@ export const getContactVcard = async (
 
   return res.status(200).json(contact);
 };
+
+export const deleteImpact = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { contactIds } = req.body as { contactIds: (string | number)[] };
+  const { companyId } = req.user;
+
+  if (!Array.isArray(contactIds) || contactIds.length === 0) {
+    throw new AppError("ERR_NO_CONTACTS_SELECTED", 400);
+  }
+
+  const impact = await ContactDeleteImpactService(contactIds, companyId);
+  return res.status(200).json(impact);
+};
+

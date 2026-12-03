@@ -1,5 +1,10 @@
+import { assertTicketAccess } from "../helpers/TicketAccess";
+import { assertWhatsappAllowed } from "../helpers/WhatsappAccess";
 import { Request, Response } from "express";
 import AppError from "../errors/AppError";
+import { resolveInsideFolder } from "../helpers/UploadSecurity";
+import fs from "fs";
+import uploadConfig from "../config/upload";
 
 import formatBody from "../helpers/Mustache";
 import SetTicketMessagesAsRead from "../helpers/SetTicketMessagesAsRead";
@@ -28,6 +33,11 @@ import path from "path";
 import SendWhatsAppMessage from "../services/WbotServices/SendWhatsAppMessage";
 import EditWhatsAppMessage from "../services/WbotServices/EditWhatsAppMessage";
 import ShowMessageService, { GetWhatsAppFromMessage } from "../services/MessageServices/ShowMessageService";
+import {
+  assertMetaWindowOpen,
+  getMetaWindow,
+  SendMetaTemplateService
+} from "../services/Channels/MetaWindowService";
 type IndexQuery = {
   pageNumber: string;
 };
@@ -41,11 +51,52 @@ type MessageData = {
   closeTicket?: true;
 };
 
+/** Acesso ao atendimento da mensagem (mesma regra de assertTicketAccess). */
+const assertMessageAccess = async (messageId: string, req: Request): Promise<void> => {
+  const { companyId } = req.user;
+  const target = await Message.findOne({
+    where: { id: messageId, companyId },
+    attributes: ["id", "ticketId"]
+  });
+  if (!target) {
+    throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  }
+  await assertTicketAccess(target.ticketId, companyId, req.user.id, req.user.profile);
+  await assertSendConnection(target.ticketId, req);
+};
+
+/**
+ * Quem não é admin só envia (e edita/apaga/reage) pelo número de uma fila
+ * sua — mesmo sendo dono do atendimento. Ver helpers/WhatsappAccess.
+ */
+const assertSendConnection = async (
+  ticketId: number | string,
+  req: Request
+): Promise<void> => {
+  if (req.user.profile === "admin") return;
+  const { companyId } = req.user;
+  const ticket = await Ticket.findOne({
+    where: { id: ticketId, companyId },
+    attributes: ["id", "whatsappId"]
+  });
+  await assertWhatsappAllowed(ticket?.whatsappId, {
+    id: req.user.id,
+    profile: req.user.profile,
+    companyId
+  });
+};
+
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { ticketId } = req.params;
   const { pageNumber } = req.query as IndexQuery;
   const { companyId, profile } = req.user;
   const queues: number[] = [];
+
+  // Só lê (e marca como lido) quem enxerga o atendimento: admin, dono, quem
+  // atende a fila dele ou atendimento sem fila. Antes qualquer usuário da
+  // empresa lia as mensagens de qualquer atendimento pelo ID — sem fila, todas;
+  // com fila, as que chegaram antes do roteamento (queueId nulo).
+  await assertTicketAccess(ticketId, companyId, req.user.id, profile);
 
   if (profile !== "admin") {
     const user = await User.findByPk(req.user.id, {
@@ -75,6 +126,14 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
 
   const ticket = await ShowTicketService(ticketId, companyId);
+  // Mesma regra da tela: só envia quem enxerga o atendimento.
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
+  await assertSendConnection(ticketId, req);
+
+  // API oficial: fora da janela de 24h a Meta só entrega template. Barrar
+  // aqui dá ao atendente um erro claro em vez de uma mensagem que falha
+  // silenciosamente depois (status "failed" 131047).
+  await assertMetaWindowOpen(ticket);
 
   SetTicketMessagesAsRead(ticket);
 
@@ -97,6 +156,8 @@ export const remove = async (
 ): Promise<Response> => {
   const { messageId } = req.params;
   const { companyId } = req.user;
+
+  await assertMessageAccess(messageId, req);
 
   const message = await DeleteWhatsAppMessage(messageId, companyId);
 
@@ -222,6 +283,9 @@ export const addReaction = async (req: Request, res: Response): Promise<Response
       return res.status(404).send({message: "Atendimento não encontrado"});
     }
 
+    await assertTicketAccess(ticket.id, companyId, req.user.id, req.user.profile);
+    await assertSendConnection(ticket.id, req);
+
     // Envia a reação via WhatsApp
     const reactionResult = await SendWhatsAppReaction({
       messageId: messageId,
@@ -252,6 +316,27 @@ export const addReaction = async (req: Request, res: Response): Promise<Response
     }
     return res.status(500).send({message: 'Erro ao adicionar reação', error: error.message});
   }
+};
+
+
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp",
+  mp4: "video/mp4", "3gp": "video/3gpp", mov: "video/quicktime",
+  ogg: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", opus: "audio/ogg",
+  pdf: "application/pdf", doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain", csv: "text/csv", zip: "application/zip"
+};
+
+/** Tipo MIME completo pelo nome (o banco guarda só "image", "audio"…). */
+const mimeFromFileName = (fileName: string, mediaType?: string): string => {
+  const ext = (fileName.split(".").pop() || "").toLowerCase();
+  if (MIME_BY_EXT[ext]) return MIME_BY_EXT[ext];
+  return mediaType && mediaType.includes("/") ? mediaType : "application/octet-stream";
 };
 
 function obterNomeEExtensaoDoArquivo(url) {
@@ -294,6 +379,9 @@ export const forwardMessage = async (
   }
 
   const ticket = await ShowTicketService(message.ticketId, message.companyId);
+  await assertTicketAccess(message.ticketId, companyId, req.user.id, req.user.profile);
+  // O encaminhamento sai pelo número do atendimento de origem.
+  await assertSendConnection(message.ticketId, req);
 
   const createTicket = await FindOrCreateTicketService(
     contact,
@@ -329,22 +417,30 @@ export const forwardMessage = async (
     await SendWhatsAppMessage({ body, ticket: createTicket, quotedMsg, isForwarded: message.fromMe ? false : true });
   } else {
 
-    const mediaUrl = message.mediaUrl.replace(`:${process.env.PORT}`, '');
-    const fileName = obterNomeEExtensaoDoArquivo(mediaUrl);
+    // Nome cru do arquivo (o getter mediaUrl devolve o link assinado) e a
+    // pasta real de mídia: antes o caminho era montado como
+    // <app>/../backend/public, que não existe dentro da imagem Docker — o
+    // encaminhamento de anexo nunca achava o arquivo em produção.
+    const fileName = path.basename(String(message.getDataValue("mediaUrl") || ""));
 
     if (body === fileName) {
       body = "";
     }
 
-    const publicFolder = path.join(__dirname, '..', '..', '..', 'backend', 'public');
-
-    const filePath = path.join(publicFolder, `company${createTicket.companyId}`, fileName)
+    const filePath = resolveInsideFolder(
+      uploadConfig.directory,
+      `company${message.companyId}`,
+      fileName
+    );
+    if (!fs.existsSync(filePath)) {
+      throw new AppError("ERR_FORWARD_MEDIA_NOT_FOUND", 404);
+    }
 
     const mediaSrc = {
       fieldname: 'medias',
       originalname: fileName,
       encoding: '7bit',
-      mimetype: message.mediaType,
+      mimetype: mimeFromFileName(fileName, message.mediaType),
       filename: fileName,
       path: filePath
     } as Express.Multer.File
@@ -359,6 +455,7 @@ export const edit = async (req: Request, res: Response): Promise<Response> => {
   const { messageId } = req.params;
   const { companyId } = req.user;
   const { body }: MessageData = req.body;
+  await assertMessageAccess(messageId, req);
   const { ticket , message } = await EditWhatsAppMessage({messageId, body, companyId});
 
   const io = getIO();
@@ -371,3 +468,74 @@ export const edit = async (req: Request, res: Response): Promise<Response> => {
 
   return res.send();
 }
+/**
+ * Marca como lidas as mensagens de um atendimento que está aberto na tela.
+ * Chamado quando chega mensagem do cliente com a conversa aberta — sem isso o
+ * contador de não lidas subia mesmo com o atendente olhando a conversa.
+ */
+export const markRead = async (req: Request, res: Response): Promise<Response> => {
+  const { ticketId } = req.params;
+  const { companyId } = req.user;
+
+  const ticket = await ShowTicketService(ticketId, companyId);
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
+  await SetTicketMessagesAsRead(ticket);
+
+  return res.status(204).send();
+};
+
+export const metaWindow = async (req: Request, res: Response): Promise<Response> => {
+  const { ticketId } = req.params;
+  const { companyId } = req.user;
+
+  const ticket = await ShowTicketService(ticketId, companyId);
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
+  const window = await getMetaWindow(ticket);
+
+  return res.json(window);
+};
+
+export const sendTemplate = async (req: Request, res: Response): Promise<Response> => {
+  const { ticketId } = req.params;
+  const { companyId } = req.user;
+  const { templateName, language, components } = req.body;
+
+  const ticket = await ShowTicketService(ticketId, companyId);
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
+  await assertSendConnection(ticketId, req);
+  await SendMetaTemplateService({
+    ticket,
+    templateName,
+    language,
+    components: Array.isArray(components) ? components : []
+  });
+
+  return res.send();
+};
+
+/**
+ * Link novo da mídia de uma mensagem. Os links assinados vencem (12 h); a
+ * tela pede um novo aqui quando o arquivo deixa de carregar, e o
+ * visualizador de anexos usa para abrir PDF/imagem/documento.
+ */
+export const mediaLink = async (req: Request, res: Response): Promise<Response> => {
+  const { messageId } = req.params;
+  const { companyId } = req.user;
+
+  await assertMessageAccess(messageId, req);
+
+  const message = await Message.findOne({ where: { id: messageId, companyId } });
+  const raw = message?.getDataValue("mediaUrl") as string | null;
+  if (!message || !raw) {
+    throw new AppError("ERR_NO_MEDIA", 404);
+  }
+
+  return res.json({
+    mediaUrl: message.mediaUrl,
+    mediaUrlMp3: message.mediaUrlMp3,
+    fileName: path.basename(raw),
+    mimeType: mimeFromFileName(path.basename(raw), message.mediaType),
+    mediaType: message.mediaType
+  });
+};
+

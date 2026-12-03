@@ -59,6 +59,17 @@ class User extends Model<User> {
   @Column
   online: boolean;
 
+  // Ramal SIP do PABX (ex.: "8059"). Único por instalação — usado pelo
+  // webhook do PABX para descobrir de qual usuário/empresa é a chamada.
+  @Column
+  sipExtension: string;
+
+  // Senha SIP cifrada (AES-256-GCM via helpers/crypto.ts). Nunca gravar em
+  // texto plano nem retornar em respostas de API fora do endpoint dedicado
+  // que o próprio softphone do agente consome.
+  @Column(DataType.TEXT)
+  sipPassword: string;
+
   @CreatedAt
   createdAt: Date;
 

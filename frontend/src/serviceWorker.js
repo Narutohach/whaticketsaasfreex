@@ -18,7 +18,11 @@ export function register(config) {
     }
 
     window.addEventListener('load', () => {
-      const swUrl = `${import.meta.env.BASE_URL || ''}/service-worker.js`;
+      // BASE_URL do Vite já termina em "/": juntar com "/service-worker.js"
+      // dava "//service-worker.js", que o navegador lê como outro site
+      // (https://service-worker.js) e o registro falhava.
+      const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+      const swUrl = `${base}/service-worker.js`;
 
       if (isLocalhost) {
         // This is running on localhost. Check if a service worker still exists or not.

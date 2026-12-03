@@ -16,7 +16,7 @@ const ShowTicketUUIDService = async (uuid: string, companyId: number): Promise<T
       {
         model: Contact,
         as: "contact",
-        attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid"],
+        attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid", "lid"],
         include: ["extraInfo"]
       },
       {
@@ -32,7 +32,7 @@ const ShowTicketUUIDService = async (uuid: string, companyId: number): Promise<T
       {
         model: Whatsapp,
         as: "whatsapp",
-        attributes: ["name"]
+        attributes: ["id", "name", "provider"]
       },
       {
         model: Tag,

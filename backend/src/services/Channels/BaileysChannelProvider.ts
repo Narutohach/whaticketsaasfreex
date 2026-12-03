@@ -45,14 +45,31 @@ export class BaileysChannelProvider implements ChannelProvider {
     const wbot = getWbot(this.whatsappId);
     const jid = `${input.to.replace(/\D/g, "")}@s.whatsapp.net`;
 
-    // Send media using Baileys socket directly
-    const sent = await wbot.sendMessage(jid, {
-      [input.mediaType.startsWith("image") ? "image" : "document"]: {
-        url: input.mediaPath
-      },
-      caption: input.caption,
-      fileName: input.filename
-    } as any);
+    // input.mediaType antes só distinguia "image"/tudo-mais-vira-"document" —
+    // isso mandava áudio e vídeo pro WhatsApp como arquivo baixável em vez de
+    // tocar inline. Envio de mídia usando o socket Baileys diretamente.
+    const kind = input.mediaType.startsWith("image")
+      ? "image"
+      : input.mediaType.startsWith("video")
+      ? "video"
+      : input.mediaType.startsWith("audio")
+      ? "audio"
+      : "document";
+
+    const content: Record<string, any> = {
+      [kind]: { url: input.mediaPath }
+    };
+    if (kind === "audio") {
+      // input.mediaType aqui é só o discriminador genérico ("audio"), não um
+      // mimetype de verdade — usar como está produziria "audio" em vez de
+      // "audio/mpeg", quebrando a detecção de extensão no download da mídia.
+      content.mimetype = "audio/mpeg";
+    } else {
+      content.caption = input.caption;
+      content.fileName = input.filename;
+    }
+
+    const sent = await wbot.sendMessage(jid, content as any);
 
     return {
       id: sent?.key?.id || "",
@@ -76,31 +93,70 @@ export class BaileysChannelProvider implements ChannelProvider {
    * mensagem local e montar o `lastMessages` que o Baileys espera para o
    * `chatModify`. Antes este método não fazia nada.
    */
+  /**
+   * Confirmação de leitura quando o atendente lê a conversa no painel.
+   *
+   * `readMessages` envia o recibo de leitura de cada mensagem: o cliente vê os
+   * tiques azuis e o WhatsApp repassa a leitura aos outros aparelhos da conta
+   * (o celular da empresa para de mostrar a conversa como não lida). Antes só
+   * havia `chatModify({ markRead })`, que apenas sincroniza o estado da
+   * conversa entre aparelhos, depende das chaves de app-state ("App state key
+   * not present") e montava o jid pelo número — inválido para contato @lid.
+   */
   async markAsRead(messageId: string): Promise<void> {
     const message = await Message.findByPk(messageId, {
       include: [{ model: Ticket, as: "ticket", include: ["contact"] }]
     });
 
-    if (!message?.dataJson || !message.ticket?.contact) {
+    if (!message?.dataJson || !message.ticket) {
       return;
     }
 
-    const wbot = getWbot(this.whatsappId);
     const lastMessage: proto.IWebMessageInfo = JSON.parse(message.dataJson);
-
     if (!lastMessage.key || lastMessage.key.fromMe) {
       return;
     }
 
-    const jid = `${message.ticket.contact.number}@${
-      message.ticket.isGroup ? "g.us" : "s.whatsapp.net"
-    }`;
+    const wbot = getWbot(this.whatsappId) as WASocket;
 
-    await (wbot as WASocket).chatModify(
-      { markRead: true, lastMessages: [lastMessage] },
-      jid
-    );
+    // Todas as recebidas ainda não lidas do atendimento (não só a última).
+    const unread = await Message.findAll({
+      where: { ticketId: message.ticketId, fromMe: false, read: false },
+      attributes: ["id", "dataJson"],
+      order: [["createdAt", "DESC"]],
+      limit: 100
+    });
+
+    const keys = new Map<string, proto.IMessageKey>();
+    [message, ...unread].forEach(m => {
+      try {
+        const key = JSON.parse(m.dataJson || "null")?.key;
+        if (key?.id && key.remoteJid && !key.fromMe) keys.set(key.id, key);
+      } catch {
+        // dataJson inválido: ignora esta mensagem
+      }
+    });
+
+    if (keys.size) {
+      await wbot.readMessages(Array.from(keys.values()));
+    }
+
+    // Complemento opcional: marca a conversa como lida na lista de conversas
+    // dos aparelhos. Falha sem app-state key — não pode derrubar o recibo.
+    const jid =
+      lastMessage.key.remoteJid ||
+      (message.ticket.contact
+        ? `${message.ticket.contact.number}@${message.ticket.isGroup ? "g.us" : "s.whatsapp.net"}`
+        : null);
+    if (jid) {
+      try {
+        await wbot.chatModify({ markRead: true, lastMessages: [lastMessage] }, jid);
+      } catch {
+        // sem chaves de app-state: o recibo acima já foi enviado
+      }
+    }
   }
+
 
   async getStatus(): Promise<ChannelStatus> {
     try {

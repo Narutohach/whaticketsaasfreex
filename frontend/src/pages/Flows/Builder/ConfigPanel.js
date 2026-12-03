@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Box,
+  Button,
   IconButton,
   MenuItem,
   Select,
@@ -12,7 +13,11 @@ import {
   FormControl
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
+import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
+import FormatBoldRoundedIcon from "@mui/icons-material/FormatBoldRounded";
+import FormatItalicRoundedIcon from "@mui/icons-material/FormatItalicRounded";
+import FormatStrikethroughRoundedIcon from "@mui/icons-material/FormatStrikethroughRounded";
 import api from "../../../services/api";
 import toastError from "../../../errors/toastError";
 import { NODE_DEFINITIONS } from "./nodeDefinitions";
@@ -25,10 +30,56 @@ const HelperText = ({ children }) => (
   </Typography>
 );
 
+/**
+ * WhatsApp só suporta negrito/itálico/tachado via marcadores de texto puro
+ * (*negrito*, _itálico_, ~tachado~) — não existe sublinhado nem link em
+ * markdown real (mensagens são texto puro). Por isso a toolbar só oferece o
+ * que o WhatsApp de fato renderiza, envolvendo a seleção atual do textarea
+ * com o marcador escolhido (ou inserindo um texto de exemplo se nada tiver
+ * selecionado).
+ */
+const wrapSelection = (inputRef, value, onChange, marker) => {
+  const el = inputRef.current;
+  const currentValue = value || "";
+  if (!el) {
+    onChange(`${currentValue}${marker}texto${marker}`);
+    return;
+  }
+  const start = el.selectionStart ?? currentValue.length;
+  const end = el.selectionEnd ?? currentValue.length;
+  const selected = currentValue.slice(start, end) || "texto";
+  const newValue = `${currentValue.slice(0, start)}${marker}${selected}${marker}${currentValue.slice(end)}`;
+  onChange(newValue);
+
+  const cursorStart = start + marker.length;
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(cursorStart, cursorStart + selected.length);
+  });
+};
+
+const FormattingToolbar = ({ inputRef, value, onChange }) => (
+  <Box display="flex" gap={0.5} style={{ marginTop: -10, marginBottom: 6 }}>
+    <IconButton size="small" title="Negrito" onClick={() => wrapSelection(inputRef, value, onChange, "*")}>
+      <FormatBoldRoundedIcon fontSize="small" />
+    </IconButton>
+    <IconButton size="small" title="Itálico" onClick={() => wrapSelection(inputRef, value, onChange, "_")}>
+      <FormatItalicRoundedIcon fontSize="small" />
+    </IconButton>
+    <IconButton size="small" title="Tachado" onClick={() => wrapSelection(inputRef, value, onChange, "~")}>
+      <FormatStrikethroughRoundedIcon fontSize="small" />
+    </IconButton>
+  </Box>
+);
+
 const ConfigPanel = ({ node, onChange, onClose, onDelete }) => {
   const [prompts, setPrompts] = useState([]);
   const [tags, setTags] = useState([]);
   const [queues, setQueues] = useState([]);
+  // Só um node tem seu texto principal editado por vez (o painel mostra um
+  // node selecionado de cada vez), então uma única ref serve pra toolbar de
+  // formatação de message/question/choice.
+  const textFieldRef = useRef(null);
 
   const def = NODE_DEFINITIONS[node.type] || {};
   const data = node.data || {};
@@ -62,22 +113,91 @@ const ConfigPanel = ({ node, onChange, onClose, onDelete }) => {
     switch (node.type) {
       case "message":
         return (
-          <TextField
-            label="Mensagem"
-            multiline
-            minRows={4}
-            fullWidth
-            style={field}
-            value={data.text || ""}
-            onChange={(e) => set("text", e.target.value)}
-            helperText="Use {{firstName}}, {{name}} ou variáveis salvas em nodes anteriores, ex: {{resposta}}"
-          />
+          <>
+            <FormattingToolbar
+              inputRef={textFieldRef}
+              value={data.text || ""}
+              onChange={(v) => set("text", v)}
+            />
+            <TextField
+              inputRef={textFieldRef}
+              label="Mensagem"
+              multiline
+              minRows={4}
+              fullWidth
+              style={field}
+              value={data.text || ""}
+              onChange={(e) => set("text", e.target.value)}
+              helperText="Use {{firstName}}, {{name}} ou variáveis salvas em nodes anteriores, ex: {{resposta}}"
+            />
+          </>
         );
+
+      case "media": {
+        const mediaType = data.mediaType || "image";
+        return (
+          <>
+            <FormControl fullWidth style={field}>
+              <InputLabel>Tipo de mídia</InputLabel>
+              <Select
+                value={mediaType}
+                label="Tipo de mídia"
+                onChange={(e) => set("mediaType", e.target.value)}
+              >
+                <MenuItem value="image">Imagem</MenuItem>
+                <MenuItem value="audio">Áudio</MenuItem>
+                <MenuItem value="video">Vídeo</MenuItem>
+                <MenuItem value="document">Documento</MenuItem>
+              </Select>
+            </FormControl>
+            <TextField
+              label="URL da mídia"
+              fullWidth
+              style={field}
+              value={data.url || ""}
+              onChange={(e) => set("url", e.target.value)}
+              placeholder="https://exemplo.com/arquivo.jpg"
+              helperText="Também aceita {{variavel}} — ex: uma URL vinda de um node de Requisição HTTP"
+            />
+            {mediaType !== "audio" && (
+              <TextField
+                label="Legenda (opcional)"
+                multiline
+                minRows={2}
+                fullWidth
+                style={field}
+                value={data.caption || ""}
+                onChange={(e) => set("caption", e.target.value)}
+              />
+            )}
+            {mediaType === "document" && (
+              <TextField
+                label="Nome do arquivo"
+                fullWidth
+                style={field}
+                value={data.fileName || ""}
+                onChange={(e) => set("fileName", e.target.value)}
+                placeholder="relatorio.pdf"
+              />
+            )}
+            <HelperText>
+              A URL precisa ser pública e acessível pelo servidor — não é upload,
+              é um link direto pro arquivo.
+            </HelperText>
+          </>
+        );
+      }
 
       case "question":
         return (
           <>
+            <FormattingToolbar
+              inputRef={textFieldRef}
+              value={data.text || ""}
+              onChange={(v) => set("text", v)}
+            />
             <TextField
+              inputRef={textFieldRef}
               label="Mensagem (pergunta)"
               multiline
               minRows={3}
@@ -94,8 +214,116 @@ const ConfigPanel = ({ node, onChange, onClose, onDelete }) => {
               onChange={(e) => set("variableName", e.target.value.replace(/\s+/g, "_"))}
               helperText="Ex: nome_cliente — depois use {{nome_cliente}} em outros nodes"
             />
+            <FormControl fullWidth style={field}>
+              <InputLabel>Validar resposta como</InputLabel>
+              <Select
+                value={data.inputType || "text"}
+                label="Validar resposta como"
+                onChange={(e) => set("inputType", e.target.value)}
+              >
+                <MenuItem value="text">Texto livre (sem validação)</MenuItem>
+                <MenuItem value="number">Número</MenuItem>
+                <MenuItem value="email">E-mail</MenuItem>
+                <MenuItem value="date">Data (ex: 31/12/2026)</MenuItem>
+              </Select>
+            </FormControl>
+            {data.inputType && data.inputType !== "text" && (
+              <TextField
+                label="Mensagem se a resposta for inválida (opcional)"
+                multiline
+                minRows={2}
+                fullWidth
+                style={field}
+                value={data.invalidMessage || ""}
+                onChange={(e) => set("invalidMessage", e.target.value)}
+                helperText="Se vazio, usa uma mensagem padrão pro tipo escolhido"
+              />
+            )}
+            {data.inputType && data.inputType !== "text" && (
+              <HelperText>
+                Se a resposta não bater com o tipo escolhido, a mesma pergunta é
+                reenviada em vez de o fluxo seguir com um valor inválido.
+              </HelperText>
+            )}
           </>
         );
+
+      case "choice": {
+        const options = Array.isArray(data.options) ? data.options : [];
+
+        const updateOptionLabel = (index, label) => {
+          set(
+            "options",
+            options.map((o, i) => (i === index ? { ...o, label } : o))
+          );
+        };
+
+        const addOption = () => {
+          set("options", [
+            ...options,
+            { id: `opt-${Date.now()}-${options.length}`, label: `Opção ${options.length + 1}` }
+          ]);
+        };
+
+        const removeOption = (index) => {
+          set(
+            "options",
+            options.filter((_, i) => i !== index)
+          );
+        };
+
+        return (
+          <>
+            <FormattingToolbar
+              inputRef={textFieldRef}
+              value={data.text || ""}
+              onChange={(v) => set("text", v)}
+            />
+            <TextField
+              inputRef={textFieldRef}
+              label="Mensagem"
+              multiline
+              minRows={3}
+              fullWidth
+              style={field}
+              value={data.text || ""}
+              onChange={(e) => set("text", e.target.value)}
+              helperText="A lista numerada das opções é adicionada automaticamente ao enviar"
+            />
+            <TextField
+              label="Salvar escolha na variável (opcional)"
+              fullWidth
+              style={field}
+              value={data.variableName || ""}
+              onChange={(e) => set("variableName", e.target.value.replace(/\s+/g, "_"))}
+            />
+            <Typography style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: "var(--flow-panel-text, #f1f5f9)" }}>
+              Opções
+            </Typography>
+            {options.map((opt, index) => (
+              <Box key={opt.id} display="flex" alignItems="center" gap={1} style={{ marginBottom: 8 }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  value={opt.label}
+                  onChange={(e) => updateOptionLabel(index, e.target.value)}
+                />
+                <IconButton size="small" onClick={() => removeOption(index)}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ))}
+            <Button size="small" onClick={addOption} startIcon={<AddIcon fontSize="small" />}>
+              Adicionar opção
+            </Button>
+            <HelperText>
+              Conecte a saída numerada de cada opção ao próximo passo. A saída "?"
+              é opcional — só é usada se o cliente responder algo que não bate com
+              nenhuma opção; sem conectá-la, o fluxo reenvia a mesma pergunta.
+            </HelperText>
+          </>
+        );
+      }
 
       case "condition":
         return (

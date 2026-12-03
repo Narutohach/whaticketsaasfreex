@@ -20,6 +20,7 @@ import EditIcon from "@mui/icons-material/Edit";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
+import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
 
 import api from "../../services/api";
@@ -229,59 +230,44 @@ const Quickemessages = () => {
         quickemessageId={selectedQuickemessage && selectedQuickemessage.id}
       />
       <MainHeader>
-        <Grid style={{ width: "99.6%" }} container>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 8
-            }}>
-            <Title>{i18n.t("quickMessages.title")}</Title>
-          </Grid>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 4
-            }}>
-            <Grid spacing={2} container>
-              <Grid
-                size={{
-                  xs: 6,
-                  sm: 6
-                }}>
-                <TextField
-                  fullWidth
-                  placeholder={i18n.t("quickMessages.searchPlaceholder")}
-                  type="search"
-                  value={searchParam}
-                  onChange={handleSearch}
-                  slotProps={{
-                    input: {
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon style={{ color: "gray" }} />
-                        </InputAdornment>
-                      ),
-                    },
-                  }}
-                />
-              </Grid>
-              <Grid
-                size={{
-                  xs: 6,
-                  sm: 6
-                }}>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  onClick={handleOpenQuickMessageDialog}
-                  color="primary"
-                >
-                  {i18n.t("quickMessages.buttons.add")}
-                </Button>
-              </Grid>
-            </Grid>
-          </Grid>
-        </Grid>
+        <Title>
+          {i18n.t("quickMessages.title")} {quickemessages.length > 0 ? `(${quickemessages.length})` : ""}
+        </Title>
+        <MainHeaderButtonsWrapper>
+          <TextField
+            size="small"
+            placeholder={i18n.t("quickMessages.searchPlaceholder")}
+            type="search"
+            value={searchParam}
+            onChange={handleSearch}
+            sx={{
+              minWidth: 240,
+              "& .MuiOutlinedInput-root": {
+                borderRadius: "10px",
+                height: 38,
+                backgroundColor: (theme) =>
+                  theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "#ffffff",
+              },
+            }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon style={{ color: "#94a3b8", fontSize: 20 }} />
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
+          <Button
+            variant="contained"
+            onClick={handleOpenQuickMessageDialog}
+            color="primary"
+            sx={{ height: 38, px: 2 }}
+          >
+            {i18n.t("quickMessages.buttons.add")}
+          </Button>
+        </MainHeaderButtonsWrapper>
       </MainHeader>
       <Paper
         className={classes.mainPaper}

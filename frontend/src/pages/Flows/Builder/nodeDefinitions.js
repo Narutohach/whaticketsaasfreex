@@ -1,6 +1,8 @@
 import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
+import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
 import CallSplitRoundedIcon from "@mui/icons-material/CallSplitRounded";
+import FormatListBulletedRoundedIcon from "@mui/icons-material/FormatListBulletedRounded";
 import DataObjectRoundedIcon from "@mui/icons-material/DataObjectRounded";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import HttpRoundedIcon from "@mui/icons-material/HttpRounded";
@@ -29,12 +31,38 @@ export const NODE_DEFINITIONS = {
     icon: ChatBubbleOutlineRoundedIcon,
     defaultData: { text: "Olá {{firstName}}! 👋" }
   },
+  media: {
+    label: "Enviar mídia",
+    description: "Envia imagem, áudio, vídeo ou documento (por URL)",
+    color: "#22c55e",
+    icon: PermMediaOutlinedIcon,
+    defaultData: { mediaType: "image", url: "", caption: "", fileName: "" }
+  },
   question: {
     label: "Perguntar",
     description: "Envia uma mensagem e espera a resposta",
     color: "#8b5cf6",
     icon: HelpOutlineRoundedIcon,
-    defaultData: { text: "Qual o seu nome?", variableName: "resposta" }
+    defaultData: {
+      text: "Qual o seu nome?",
+      variableName: "resposta",
+      inputType: "text",
+      invalidMessage: ""
+    }
+  },
+  choice: {
+    label: "Lista de opções",
+    description: "Envia botões/lista pro contato clicar (tipo Typebot)",
+    color: "#06b6d4",
+    icon: FormatListBulletedRoundedIcon,
+    defaultData: {
+      text: "Como posso te ajudar?",
+      variableName: "escolha",
+      options: [
+        { id: "opt-1", label: "Opção 1" },
+        { id: "opt-2", label: "Opção 2" }
+      ]
+    }
   },
   condition: {
     label: "Condição",

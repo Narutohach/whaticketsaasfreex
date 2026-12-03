@@ -632,7 +632,7 @@ const messages = {
         },
       },
       messageVariablesPicker: {
-        label: "Variavéis disponíveis",
+        label: "Variáveis disponíveis",
         vars: {
           contactFirstName: "Primeiro Nome",
           contactName: "Nome",
@@ -1023,6 +1023,15 @@ const messages = {
           "Não foi possível baixar mídia do WhatsApp. Verifique a página de conexões.",
         ERR_INVALID_CREDENTIALS:
           "Erro de autenticação. Por favor, tente novamente.",
+        ERR_META_24H_WINDOW_CLOSED: "Janela de 24h fechada: o cliente não escreve há mais de 24h. Envie um template aprovado.",
+        ERR_META_ACTION_NOT_SUPPORTED: "A API oficial do WhatsApp não permite editar nem apagar mensagens enviadas.",
+        ERR_META_CONTENT_NOT_SUPPORTED: "Este tipo de conteúdo não é suportado pela API oficial do WhatsApp.",
+        ERR_META_CLOUD_CREDENTIALS_MISSING: "Conexão da API oficial sem Phone Number ID ou token. Revise a conexão.",
+        ERR_META_TEMPLATE_REQUIRED: "Escolha um template e o idioma.",
+        ERR_META_TEMPLATE_ONLY_OFFICIAL_API: "Templates só podem ser enviados por conexões da API oficial.",
+        ERR_META_TEMPLATE_NOT_APPROVED: "Este template ainda não foi aprovado pela Meta.",
+        ERR_META_CAMPAIGN_TEMPLATE_REQUIRED: "Campanhas na API oficial precisam de um template aprovado.",
+        ERR_META_CAMPAIGN_CONFIRMATION_NOT_SUPPORTED: "Confirmação de campanha não está disponível na API oficial.",
         ERR_SENDING_WAPP_MSG:
           "Erro ao enviar mensagem do WhatsApp. Verifique a página de conexões.",
         ERR_DELETE_WAPP_MSG: "Não foi possível excluir a mensagem do WhatsApp.",
@@ -1033,6 +1042,7 @@ const messages = {
         ERR_USER_CREATION_DISABLED:
           "A criação do usuário foi desabilitada pelo administrador.",
         ERR_NO_PERMISSION: "Você não tem permissão para acessar este recurso.",
+        ERR_WHATSAPP_NOT_ALLOWED: "Você só pode enviar mensagens pelos números das suas filas.",
         ERR_DUPLICATED_CONTACT: "Já existe um contato com este número.",
         ERR_NO_SETTING_FOUND: "Nenhuma configuração encontrada com este ID.",
         ERR_NO_CONTACT_FOUND: "Nenhum contato encontrado com este ID.",
@@ -1049,6 +1059,14 @@ const messages = {
         ERR_WAPP_GREETING_REQUIRED:
           "A mensagem de saudação é obrigatório quando há mais de uma fila.",
         ERR_CHECK_NUMBER: "Número inválido. Verifique o número e tente novamente.",
+        ERR_CONTACTS_NOT_SYNCED: "A agenda deste número ainda não foi sincronizada. O WhatsApp só envia a agenda logo após ler o QR Code: desconecte a conexão, leia o QR Code de novo e tente importar. Outra opção é usar \"Import. Excel\".",
+        ERR_API_TOKEN_TOO_SHORT: "O token da API precisa ter pelo menos 16 caracteres. Use \"Gerar token\".",
+        ERR_SCHEDULE_INVALID_DATE: "Data de agendamento inválida.",
+        ERR_INVALID_STATUS: "Só é possível finalizar em massa atendimentos em andamento ou aguardando.",
+        ERR_NO_FILE: "Nenhum arquivo enviado.",
+        ERR_SCHEDULE_INVALID_CONNECTION: "A conexão escolhida para o agendamento não existe nesta empresa.",
+        ERR_SCHEDULE_CONNECTION_OFFLINE: "A conexão escolhida para o agendamento está desconectada.",
+        ERR_SCHEDULE_NO_CONNECTION: "Nenhuma conexão WhatsApp conectada para enviar o agendamento.",
       },
     },
   },

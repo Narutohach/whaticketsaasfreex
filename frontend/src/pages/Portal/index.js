@@ -34,11 +34,19 @@ import {
   Psychology,
   ElectricBolt,
   Layers,
+  Download,
+  DesktopWindowsOutlined,
+  PhoneInTalkOutlined,
 } from "@mui/icons-material";
 import HactoLogo from "../../components/Logo";
 import n8nImg from "../../assets/n8n.png";
 import typebotImg from "../../assets/typebot.jpg";
 import webhookImg from "../../assets/webhook.png";
+
+const DESKTOP_APP_VERSION = "1.0.0";
+const DESKTOP_APP_FILE = `Hacto-Desk-Setup-${DESKTOP_APP_VERSION}.exe`;
+const DESKTOP_APP_SIZE_MB = "131 MB";
+const desktopAppDownloadUrl = `${import.meta.env.REACT_APP_BACKEND_URL}/public/downloads/${DESKTOP_APP_FILE}`;
 
 const useStyles = makeStyles(() => ({
   page: {
@@ -994,6 +1002,60 @@ const useStyles = makeStyles(() => ({
     overflowX: "auto",
   },
 
+  /* App Desktop / Telefonia */
+  desktopFeatureList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 14,
+    margin: "20px 0 24px 0",
+  },
+  desktopFeatureItem: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: 10,
+    fontSize: 14,
+    color: "#cbd5e1",
+    lineHeight: 1.5,
+  },
+  desktopDownloadCard: {
+    borderRadius: 20,
+    background: "rgba(3, 7, 16, 0.95)",
+    border: "1px solid rgba(148, 163, 184, 0.18)",
+    padding: 32,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    textAlign: "center",
+    gap: 6,
+  },
+  desktopAppIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    background: "linear-gradient(135deg, #10b981, #059669)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "#fff",
+    marginBottom: 8,
+  },
+  desktopMetaRow: {
+    display: "flex",
+    gap: 10,
+    flexWrap: "wrap",
+    justifyContent: "center",
+    margin: "14px 0 22px 0",
+  },
+  desktopMetaPill: {
+    fontSize: 11.5,
+    fontWeight: 700,
+    color: "#94a3b8",
+    background: "rgba(148, 163, 184, 0.1)",
+    border: "1px solid rgba(148, 163, 184, 0.16)",
+    borderRadius: 999,
+    padding: "5px 12px",
+  },
+
   /* Security & Enterprise */
   securityGrid: {
     display: "grid",
@@ -1233,6 +1295,7 @@ await fetch('https://whats.hacto.com.br/api/messages/send', {
             <a href="#calculadora" className={classes.navLink}>Calculadora ROI</a>
             <a href="#comparativo" className={classes.navLink}>Comparativo</a>
             <a href="#integracoes" className={classes.navLink}>Integrações</a>
+            <a href="#app-desktop" className={classes.navLink}>App Desktop</a>
             <a href="#faq" className={classes.navLink}>FAQ</a>
           </nav>
 
@@ -1799,6 +1862,88 @@ await fetch('https://whats.hacto.com.br/api/messages/send', {
                 </IconButton>
               </div>
               <pre className={classes.codeBody}>{sampleApiCode}</pre>
+            </div>
+          </div>
+        </section>
+
+        {/* Desktop App / Telefonia nativa */}
+        <section id="app-desktop" className={classes.sectionWrapper}>
+          <div className={classes.sectionHeader}>
+            <div className={classes.sectionEyebrow}>
+              <PhoneInTalkOutlined fontSize="small" /> Telefonia Nativa
+            </div>
+            <h2 className={classes.sectionTitle}>Ligações direto do computador, sem navegador</h2>
+            <p className={classes.sectionDescription}>
+              O <strong>Hacto Desk Desktop</strong> conecta o ramal do atendente na sua central SIP/PABX e integra a chamada com o ticket do cliente — tudo dentro do mesmo app.
+            </p>
+          </div>
+
+          <div className={classes.integrationGrid}>
+            <div className={classes.integrationLogosCard}>
+              <div>
+                <h3 style={{ fontSize: 20, fontWeight: 800, margin: "0 0 12px 0", color: "#f8fafc" }}>
+                  Um app, ramal e atendimento juntos
+                </h3>
+                <p style={{ fontSize: 14, color: "#94a3b8", lineHeight: 1.6, margin: 0 }}>
+                  Feito para quem já usa uma central <strong>SIP/PABX</strong> própria. O ramal registra direto por SIP/UDP, sem gateway, sem WebRTC e sem depender do navegador.
+                </p>
+              </div>
+
+              <ul className={classes.desktopFeatureList} style={{ listStyle: "none", padding: 0, margin: "20px 0 24px 0" }}>
+                <li className={classes.desktopFeatureItem}>
+                  <CheckCircleOutlineOutlined style={{ color: "#34d399", fontSize: 18, flexShrink: 0, marginTop: 1 }} />
+                  Discador, atendimento e desligamento pelo próprio app
+                </li>
+                <li className={classes.desktopFeatureItem}>
+                  <CheckCircleOutlineOutlined style={{ color: "#34d399", fontSize: 18, flexShrink: 0, marginTop: 1 }} />
+                  Chamada recebida já abre o ticket do contato, quando existir
+                </li>
+                <li className={classes.desktopFeatureItem}>
+                  <CheckCircleOutlineOutlined style={{ color: "#34d399", fontSize: 18, flexShrink: 0, marginTop: 1 }} />
+                  Áudio pelo headset do computador, com teclado DTMF em chamada
+                </li>
+                <li className={classes.desktopFeatureItem}>
+                  <CheckCircleOutlineOutlined style={{ color: "#34d399", fontSize: 18, flexShrink: 0, marginTop: 1 }} />
+                  Notificação do Windows quando o app está minimizado
+                </li>
+              </ul>
+
+              <p style={{ fontSize: 12.5, color: "#64748b", margin: 0 }}>
+                Cada atendente precisa de um ramal SIP configurado pelo admin da empresa (Usuários → ícone de telefone).
+              </p>
+            </div>
+
+            <div className={classes.desktopDownloadCard}>
+              <div className={classes.desktopAppIcon}>
+                <DesktopWindowsOutlined style={{ fontSize: 34 }} />
+              </div>
+              <h3 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: "#f8fafc" }}>
+                Hacto Desk Desktop
+              </h3>
+              <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "#94a3b8" }}>
+                Cliente nativo para Windows
+              </p>
+
+              <div className={classes.desktopMetaRow}>
+                <span className={classes.desktopMetaPill}>Windows 10/11 · 64 bits</span>
+                <span className={classes.desktopMetaPill}>v{DESKTOP_APP_VERSION}</span>
+                <span className={classes.desktopMetaPill}>{DESKTOP_APP_SIZE_MB}</span>
+              </div>
+
+              <Button
+                component="a"
+                href={desktopAppDownloadUrl}
+                download
+                className={classes.btnPrimary}
+                style={{ padding: "14px 28px", fontSize: "15px", width: "100%", justifyContent: "center" }}
+                startIcon={<Download />}
+              >
+                Baixar para Windows
+              </Button>
+
+              <p style={{ margin: "16px 0 0 0", fontSize: 11.5, color: "#64748b", lineHeight: 1.5 }}>
+                O instalador não é assinado digitalmente — o Windows pode exibir um aviso de "Editor desconhecido" na primeira execução.
+              </p>
             </div>
           </div>
         </section>

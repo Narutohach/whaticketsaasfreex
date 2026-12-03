@@ -7,10 +7,9 @@ const useStyles = makeStyles(theme => ({
 		flex: "none",
 		marginLeft: "auto",
 		display: "flex",
+		alignItems: "center",
 		flexWrap: "wrap",
-		"& > *": {
-			margin: theme.spacing(1),
-		},
+		gap: theme.spacing(1.25),
 		[theme.breakpoints.down("sm")]: {
 			marginLeft: 0,
 			width: "100%",

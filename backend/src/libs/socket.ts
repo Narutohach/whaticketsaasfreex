@@ -90,8 +90,13 @@ export const initIO = (httpServer: Server): SocketIO => {
       }
       Ticket.findByPk(ticketId).then(
         (ticket) => {
+          // Supervisor acompanha (espia) qualquer atendimento das filas dele.
+          const supervisesQueue =
+            user.profile === "supervisor" &&
+            ticket?.queueId != null &&
+            user.queues.some(q => q.id === ticket.queueId);
           if (ticket && ticket.companyId === user.companyId
-            && (ticket.userId === user.id || user.profile === "admin")) {
+            && (ticket.userId === user.id || user.profile === "admin" || supervisesQueue)) {
             let c: number;
             if ((c = counters.incrementCounter(`ticket-${ticketId}`)) === 1) {
               socket.join(ticketId);
@@ -132,7 +137,7 @@ export const initIO = (httpServer: Server): SocketIO => {
             socket.join(`queue-${queue.id}-notification`);
           });
           if (user.allTicket === "enabled") {
-            socket.join("queue-null-notification");
+            socket.join(`company-${user.companyId}-queue-null-notification`);
           }
 
         }
@@ -151,7 +156,7 @@ export const initIO = (httpServer: Server): SocketIO => {
             socket.leave(`queue-${queue.id}-notification`);
           });
           if (user.allTicket === "enabled") {
-            socket.leave("queue-null-notification");
+            socket.leave(`company-${user.companyId}-queue-null-notification`);
           }
         }
       }
@@ -163,13 +168,15 @@ export const initIO = (httpServer: Server): SocketIO => {
         if (user.profile === "admin") {
           logger.debug(`Admin ${user.id} of company ${user.companyId} joined ${status} tickets channel.`);
           socket.join(`company-${user.companyId}-${status}`);
-        } else if (status === "pending") {
+        } else if (status === "pending" || user.profile === "supervisor") {
+          // Usuário comum só acompanha a fila de espera; o supervisor
+          // acompanha todos os status (atendendo, finalizados...) das filas dele.
           user.queues.forEach((queue) => {
-            logger.debug(`User ${user.id} of company ${user.companyId} joined queue ${queue.id} pending tickets channel.`);
-            socket.join(`queue-${queue.id}-pending`);
+            logger.debug(`User ${user.id} of company ${user.companyId} joined queue ${queue.id} ${status} tickets channel.`);
+            socket.join(`queue-${queue.id}-${status}`);
           });
           if (user.allTicket === "enabled") {
-            socket.join("queue-null-pending");
+            socket.join(`company-${user.companyId}-queue-null-pending`);
           }
         } else {
           logger.debug(`User ${user.id} cannot subscribe to ${status}`);
@@ -182,13 +189,13 @@ export const initIO = (httpServer: Server): SocketIO => {
         if (user.profile === "admin") {
           logger.debug(`Admin ${user.id} of company ${user.companyId} leaved ${status} tickets channel.`);
           socket.leave(`company-${user.companyId}-${status}`);
-        } else if (status === "pending") {
+        } else if (status === "pending" || user.profile === "supervisor") {
           user.queues.forEach((queue) => {
-            logger.debug(`User ${user.id} of company ${user.companyId} leaved queue ${queue.id} pending tickets channel.`);
-            socket.leave(`queue-${queue.id}-pending`);
+            logger.debug(`User ${user.id} of company ${user.companyId} leaved queue ${queue.id} ${status} tickets channel.`);
+            socket.leave(`queue-${queue.id}-${status}`);
           });
           if (user.allTicket === "enabled") {
-            socket.leave("queue-null-pending");
+            socket.leave(`company-${user.companyId}-queue-null-pending`);
           }
         }
       }

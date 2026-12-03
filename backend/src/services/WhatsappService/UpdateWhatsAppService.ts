@@ -1,3 +1,5 @@
+import { MIN_API_TOKEN_LENGTH } from "../../middleware/tokenAuth";
+import { CONTACTS_VISIBILITY } from "../../helpers/ContactVisibility";
 import * as Yup from "yup";
 import { Op } from "sequelize";
 
@@ -6,6 +8,7 @@ import Whatsapp from "../../models/Whatsapp";
 import ShowWhatsAppService from "./ShowWhatsAppService";
 import AssociateWhatsappQueue from "./AssociateWhatsappQueue";
 import { encrypt } from "../../helpers/crypto";
+import { resolveMetaCredentials } from "../../helpers/MetaConnectionCredentials";
 
 interface WhatsappData {
   name?: string;
@@ -22,6 +25,7 @@ interface WhatsappData {
   phoneNumberId?: string;
   wabaId?: string;
   apiVersion?: string;
+  metaAppSecret?: string | null;
   transferQueueId?: number; 
   timeToTransfer?: number;    
   promptId?: number;
@@ -29,6 +33,7 @@ interface WhatsappData {
   timeUseBotQueues?: number;
   expiresTicket?: number;
   expiresInactiveMessage?: string;
+  contactsVisibility?: string;
 }
 
 interface Request {
@@ -68,13 +73,15 @@ const UpdateWhatsAppService = async ({
     phoneNumberId,
     wabaId,
     apiVersion,
-    transferQueueId,	
-    timeToTransfer,	
+    metaAppSecret,
+    transferQueueId,
+    timeToTransfer,
     promptId,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,
-    expiresInactiveMessage
+    expiresInactiveMessage,
+    contactsVisibility
   } = whatsappData;
 
   try {
@@ -104,7 +111,13 @@ const UpdateWhatsAppService = async ({
 
   const whatsapp = await ShowWhatsAppService(whatsappId, companyId);
 
-  let finalToken = token !== undefined ? token : whatsapp.token;
+  // Token da API de mensagens (conexões WhatsApp Web): curto demais é
+  // recusado — ver middleware/tokenAuth.ts. Vazio/ausente mantém o atual.
+  if ((provider || whatsapp.provider) !== "meta_cloud" && token && token.length < MIN_API_TOKEN_LENGTH) {
+    throw new AppError("ERR_API_TOKEN_TOO_SHORT");
+  }
+
+  let finalToken = token ? token : whatsapp.token;
   if (provider === "meta_cloud" && token && !token.includes(":")) {
     finalToken = encrypt(token);
   }
@@ -124,13 +137,21 @@ const UpdateWhatsAppService = async ({
     phoneNumberId: phoneNumberId !== undefined ? phoneNumberId : whatsapp.phoneNumberId,
     wabaId: wabaId !== undefined ? wabaId : whatsapp.wabaId,
     apiVersion: apiVersion !== undefined ? apiVersion : whatsapp.apiVersion,
+    ...resolveMetaCredentials({
+      provider: provider || whatsapp.provider,
+      metaAppSecret,
+      currentVerifyToken: whatsapp.metaVerifyToken
+    }),
     transferQueueId,	
     timeToTransfer,	
     promptId,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,
-    expiresInactiveMessage
+    expiresInactiveMessage,
+    contactsVisibility: CONTACTS_VISIBILITY.includes(contactsVisibility as any)
+      ? contactsVisibility
+      : whatsapp.contactsVisibility
   });
 
   await AssociateWhatsappQueue(whatsapp, queueIds);

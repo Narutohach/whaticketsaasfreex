@@ -16,6 +16,7 @@ import InputAdornment from "@mui/material/InputAdornment";
 
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import EditIcon from "@mui/icons-material/Edit";
+import PhoneIcon from "@mui/icons-material/Phone";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -27,6 +28,7 @@ import api from "../../services/api";
 import { i18n } from "../../translate/i18n";
 import TableRowSkeleton from "../../components/TableRowSkeleton";
 import UserModal from "../../components/UserModal";
+import PabxExtensionModal from "../../components/PabxExtensionModal";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import toastError from "../../errors/toastError";
 import { SocketContext } from "../../context/Socket/SocketContext";
@@ -95,6 +97,8 @@ const Users = () => {
   const [selectedUser, setSelectedUser] = useState(null);
   const [deletingUser, setDeletingUser] = useState(null);
   const [userModalOpen, setUserModalOpen] = useState(false);
+  const [pabxModalOpen, setPabxModalOpen] = useState(false);
+  const [pabxUser, setPabxUser] = useState(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [searchParam, setSearchParam] = useState("");
   const [users, dispatch] = useReducer(reducer, []);
@@ -164,6 +168,16 @@ const Users = () => {
     setUserModalOpen(true);
   };
 
+  const handleOpenPabxModal = (user) => {
+    setPabxUser(user);
+    setPabxModalOpen(true);
+  };
+
+  const handleClosePabxModal = () => {
+    setPabxUser(null);
+    setPabxModalOpen(false);
+  };
+
   const handleDeleteUser = async (userId) => {
     try {
       await api.delete(`/users/${userId}`);
@@ -208,6 +222,11 @@ const Users = () => {
         onClose={handleCloseUserModal}
         aria-labelledby="form-dialog-title"
         userId={selectedUser && selectedUser.id}
+      />
+      <PabxExtensionModal
+        open={pabxModalOpen}
+        onClose={handleClosePabxModal}
+        user={pabxUser}
       />
       <MainHeader>
         <Title>{i18n.t("users.title")}</Title>
@@ -275,6 +294,15 @@ const Users = () => {
                       onClick={() => handleEditUser(user)}
                     >
                       <EditIcon />
+                    </IconButton>
+
+                    {/* Ramal do PABX: aviso de chamada (web e desktop) e softphone do desktop. */}
+                    <IconButton
+                      size="small"
+                      title="Ramal SIP"
+                      onClick={() => handleOpenPabxModal(user)}
+                    >
+                      <PhoneIcon />
                     </IconButton>
 
                     <IconButton

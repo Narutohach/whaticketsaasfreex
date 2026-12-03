@@ -1,3 +1,5 @@
+import { queueRoom } from "../helpers/QueueRoom";
+import { EventEmitter } from "events";
 import * as Sentry from "@sentry/node";
 import makeWASocket, {
   WASocket,
@@ -16,13 +18,19 @@ import { Op } from "sequelize";
 import { FindOptions } from "sequelize/types";
 import Whatsapp from "../models/Whatsapp";
 import { logger } from "../utils/logger";
+import { createMetaSocket } from "../services/Channels/MetaSocketAdapter";
+import { sanitizeOutgoingMediaContent } from "../helpers/SafeOutbound";
+import { startBaileysBufferWatchdog } from "../helpers/BaileysBufferWatchdog";
+import { markConnectionOpened } from "../helpers/ConnectionHealth";
 import serializeWhatsappForSocket from "../helpers/SerializeWhatsappForSocket";
 import MAIN_LOGGER from "@whiskeysockets/baileys/lib/Utils/logger";
 import authState from "../helpers/authState";
 import {
   calculateReconnectDelay,
   hasExceededReconnectAttempts,
-  MAX_RECONNECT_ATTEMPTS
+  MAX_RECONNECT_ATTEMPTS,
+  SLOW_RETRY_DELAY_MS,
+  describeDisconnect
 } from "../helpers/ReconnectBackoff";
 import { Boom } from "@hapi/boom";
 import AppError from "../errors/AppError";
@@ -50,7 +58,7 @@ const msgCache = new NodeCache({
   useClones: false
 });
 
-type Session = WASocket & {
+export type Session = WASocket & {
   id?: number;
   store?: Store;
 };
@@ -86,6 +94,36 @@ const sessions: Session[] = [];
 
 const retriesQrCodeMap = new Map<number, number>();
 const reconnectAttemptsMap = new Map<number, number>();
+const slowRetryTimers = new Map<number, NodeJS.Timeout>();
+
+const clearSlowRetry = (whatsappId: number): void => {
+  const timer = slowRetryTimers.get(whatsappId);
+  if (timer) {
+    clearTimeout(timer);
+    slowRetryTimers.delete(whatsappId);
+  }
+};
+
+// Retentativa lenta depois de esgotar o ciclo rápido. Ao disparar, relê a
+// conexão: se foi apagada, se alguém já reiniciou/pareou (status deixou de ser
+// DISCONNECTED) ou se já existe sessão ativa, não faz nada.
+const scheduleSlowRetry = (whatsappId: number, name: string): void => {
+  clearSlowRetry(whatsappId);
+  const timer = setTimeout(async () => {
+    slowRetryTimers.delete(whatsappId);
+    try {
+      const current = await Whatsapp.findByPk(whatsappId);
+      if (!current || current.status !== "DISCONNECTED") return;
+      if (sessions.some(s => s.id === whatsappId)) return;
+      logger.info(`Retentativa lenta da sessão ${name} (a cada ${SLOW_RETRY_DELAY_MS / 60000} min)`);
+      await StartWhatsAppSession(current, current.companyId);
+    } catch (err) {
+      logger.error(err, `Falha na retentativa lenta da sessão ${name}`);
+    }
+  }, SLOW_RETRY_DELAY_MS);
+  timer.unref?.();
+  slowRetryTimers.set(whatsappId, timer);
+};
 
 export const getWbot = (whatsappId: number): Session => {
   const sessionIndex = sessions.findIndex(s => s.id === whatsappId);
@@ -144,6 +182,193 @@ export const restartWbot = async (
 
 export const msgDB = msg();
 
+export const generateFakeWhatsappNumber = (id: number): string =>
+  `55599${String(id).padStart(8, "0")}`;
+
+/**
+ * `content.buttons`/`content.sections` só existem quando SendWhatsAppMessage
+ * monta um node "choice" do Flow Builder (ver buildChoiceContent lá). Aqui
+ * extraímos só {id,label} pra carona no `dataJson` persistido — é dali que o
+ * Simulador lê pra desenhar botões clicáveis em vez do texto numerado cru.
+ * Fica como propriedade solta (não existe em proto.IWebMessageInfo de
+ * verdade), então getContentType/getBodyMessage ignoram e continuam
+ * tratando a mensagem como texto normal — só o Simulador olha pra ela.
+ */
+const extractChoiceOptions = (
+  content: any
+): Array<{ id: string; label: string }> | undefined => {
+  if (Array.isArray(content?.buttons)) {
+    return content.buttons.map((b: any) => ({
+      id: b.buttonId,
+      label: b.buttonText?.displayText || b.buttonId
+    }));
+  }
+  if (Array.isArray(content?.sections)) {
+    return content.sections.flatMap((s: any) =>
+      (s.rows || []).map((r: any) => ({ id: r.rowId, label: r.title }))
+    );
+  }
+  return undefined;
+};
+
+/**
+ * Baileys de verdade recebe `{ image: { url } }` etc. e devolve, no eco de
+ * `messages.upsert`, uma proto.imageMessage/audioMessage/... já criptografada
+ * (com `mediaKey`, CDN `url` etc.) que `downloadMediaMessage` sabe decodificar.
+ * O stub fake não tem nada disso — só guarda a URL original recebida direto
+ * em `__fakeMediaUrl` (campo solto, igual `__choiceOptions`: proto de verdade
+ * nunca tem esse nome, então getContentType/getTypeMessage continuam
+ * reconhecendo a mensagem pelo tipo normal). É esse marcador que
+ * `downloadMedia()` (wbotMessageListener.ts) usa pra saber que deve baixar a
+ * URL puro via HTTP em vez de chamar `downloadMediaMessage`.
+ */
+const buildFakeSentMessage = (content: any) => {
+  if (typeof content?.text === "string") {
+    const message: Record<string, any> = { conversation: content.text };
+    const choiceOptions = extractChoiceOptions(content);
+    if (choiceOptions) {
+      message.__choiceOptions = choiceOptions;
+    }
+    return message;
+  }
+  if (content?.image) {
+    const url = content.image?.url || content.image;
+    return {
+      imageMessage: { caption: content.caption || "", mimetype: "image/jpeg", url, __fakeMediaUrl: url }
+    };
+  }
+  if (content?.video) {
+    const url = content.video?.url || content.video;
+    return {
+      videoMessage: { caption: content.caption || "", mimetype: "video/mp4", url, __fakeMediaUrl: url }
+    };
+  }
+  if (content?.document) {
+    const url = content.document?.url || content.document;
+    return {
+      documentMessage: {
+        caption: content.caption || "",
+        fileName: content.fileName || "arquivo",
+        mimetype: content.mimetype || "application/octet-stream",
+        url,
+        __fakeMediaUrl: url
+      }
+    };
+  }
+  if (content?.audio) {
+    const url = content.audio?.url || content.audio;
+    return {
+      audioMessage: { mimetype: content.mimetype || "audio/mpeg", ptt: !!content.ptt, url, __fakeMediaUrl: url }
+    };
+  }
+  return { conversation: content?.caption || "" };
+};
+
+/**
+ * Sessão "de mentirinha" para conexões provider === "fake": nunca fala com o
+ * WhatsApp real (zero risco de bloqueio). Implementa só a superfície que
+ * handleMessage/verifyMessage/removeWbot realmente tocam (ver
+ * wbotMessageListener.ts e getWbot/removeWbot acima), para que o resto do
+ * pipeline de Ticket/Fila/Chatbot/IA rode sem saber que não é Baileys de verdade.
+ *
+ * `sendMessage` não persiste nada sozinho — igual ao Baileys real, que só
+ * confirma o envio e "ecoa" a própria mensagem depois via evento
+ * `messages.upsert` (é esse eco que o wbotMessageListener escuta e persiste,
+ * tanto pra mensagens reais quanto pras que o próprio atendente manda). O
+ * stub fake replica esse eco na hora, emitindo em `ev` — sem isso, uma
+ * resposta do atendente para uma conexão fake nunca vira Message no banco.
+ */
+export const initFakeWASocket = (whatsapp: Whatsapp): Session => {
+  const existingIndex = sessions.findIndex(s => s.id === whatsapp.id);
+  if (existingIndex !== -1) {
+    return sessions[existingIndex];
+  }
+
+  const ev = new EventEmitter();
+
+  const fakeSocket = {
+    id: whatsapp.id,
+    type: "fake",
+    ev,
+    sendMessage: async (jid: string, content: any) => {
+      const sentMessage = {
+        key: {
+          remoteJid: jid,
+          fromMe: true,
+          id: `FAKE_${Date.now()}_${Math.floor(Math.random() * 100000)}`
+        },
+        message: buildFakeSentMessage(content),
+        messageTimestamp: Math.floor(Date.now() / 1000),
+        status: 2
+      };
+      // ev.emit() dispara os listeners (async) sem esperar por eles — se
+      // devolvêssemos antes de handleMessage/CreateMessageService
+      // terminarem de persistir, uma sequência message->question do
+      // FlowEngine (que aguarda cada sendMessage antes do próximo nó)
+      // dispararia os dois ecos quase juntos, e a ordem de gravação no
+      // banco passa a depender de qual round-trip termina primeiro —
+      // mensagens saem fora de ordem no histórico. Chamar os listeners
+      // manualmente e aguardar todos mantém sendMessage só resolvendo
+      // depois que a mensagem já está persistida, preservando a ordem.
+      const listeners = ev.listeners("messages.upsert") as Array<
+        (arg: { messages: unknown[]; type: string }) => unknown
+      >;
+      await Promise.all(
+        listeners.map(listener =>
+          listener({ messages: [sentMessage], type: "notify" })
+        )
+      );
+      return sentMessage;
+    },
+    profilePictureUrl: async () => {
+      throw new Error("ERR_FAKE_SESSION_NO_PROFILE_PIC");
+    },
+    groupMetadata: async () => {
+      throw new Error("ERR_FAKE_SESSION_NO_GROUPS");
+    },
+    // Integrações (ex.: typebotListener.ts) chamam presença incondicionalmente
+    // pra simular "digitando..." antes de mandar a resposta — sem esses dois
+    // no-ops, qualquer integração ligada numa conexão fake quebraria com
+    // "wbot.presenceSubscribe is not a function".
+    presenceSubscribe: async () => {},
+    sendPresenceUpdate: async () => {},
+    // Simulador não consulta a rede: todo número é considerado existente
+    // (mesmo comportamento da ponte Meta Cloud API). Sem isso, cadastrar ou
+    // editar contato com a conexão fake como padrão falhava com
+    // "wbot.onWhatsApp is not a function" (ERR_WAPP_CHECK_CONTACT).
+    onWhatsApp: async (...jids: string[]) =>
+      jids.map(j => ({
+        exists: true,
+        jid: `${String(j).split("@")[0].replace(/\D/g, "")}@s.whatsapp.net`
+      })),
+    logout: async () => {},
+    ws: { close: () => {} }
+  } as unknown as Session;
+
+  sessions.push(fakeSocket);
+  return fakeSocket;
+};
+
+/**
+ * Sessão de uma conexão da Cloud API oficial (provider `meta_cloud`). Não abre
+ * WebSocket nem gera QR Code: é só a ponte para o pipeline do
+ * wbotMessageListener (ver services/Channels/MetaSocketAdapter.ts). Devolve
+ * `isNew` para quem chama decidir se conecta o listener (conectar duas vezes
+ * duplicaria cada mensagem).
+ */
+export const initMetaWASocket = (
+  whatsapp: Whatsapp
+): { session: Session; isNew: boolean } => {
+  const existing = sessions.find(s => s.id === whatsapp.id);
+  if (existing) {
+    return { session: existing, isNew: false };
+  }
+
+  const metaSocket = createMetaSocket(whatsapp) as unknown as Session;
+  sessions.push(metaSocket);
+  return { session: metaSocket, isNew: true };
+};
+
 export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
   return new Promise(async (resolve, reject) => {
     try {
@@ -192,9 +417,32 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
 		  retryRequestDelayMs: 500,
 		  getMessage: msgDB.get,
 		  emitOwnEvents: true,
+		  // Ao ler o QR Code, pede ao celular o histórico completo (não só o
+		  // recente) — importado como conversas antigas por
+		  // ImportWhatsAppHistoryService. Só tem efeito no pareamento.
+		  syncFullHistory: true,
           fireInitQueries: true,
 		  transactionOpts: { maxCommitRetries: 10, delayBetweenTriesMs: 3000 },
           shouldIgnoreJid: jid => isJidBroadcast(jid),
+        });
+
+        // Ponto único de saída de mídia do Baileys: com `{ url }` ele baixaria
+        // qualquer URL (inclusive internas) ou leria qualquer arquivo do disco.
+        // Ver helpers/SafeOutbound.ts.
+        const rawSendMessage = wsocket.sendMessage.bind(wsocket);
+        wsocket.sendMessage = (async (jid: string, content: any, options?: any) =>
+          rawSendMessage(jid, await sanitizeOutgoingMediaContent(content), options)) as typeof wsocket.sendMessage;
+
+        // Sem isso a mensagem enviada pelo painel só é gravada (e só aparece
+        // no chat) quando chega outro evento na conexão. Ver o helper.
+        const socketForWatchdog = wsocket;
+        const bufferWatchdog = startBaileysBufferWatchdog(
+          socketForWatchdog.ev as any,
+          { isAlive: () => !socketForWatchdog.ws?.isClosed }
+        );
+        socketForWatchdog.ev.on("connection.update", ({ connection, receivedPendingNotifications }) => {
+          if (receivedPendingNotifications) bufferWatchdog.markReady();
+          if (connection === "close") bufferWatchdog.stop();
         });
 
         // wsocket = makeWASocket({
@@ -232,7 +480,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         wsocket.ev.on(
           "connection.update",
           async ({ connection, lastDisconnect, qr }) => {
-            logger.info(`Socket ${name} Connection Update ${connection || ""} ${lastDisconnect || ""}`);
+            logger.info(`Socket ${name} Connection Update ${connection || ""} ${describeDisconnect(lastDisconnect)}`);
 
             const disconect = (lastDisconnect?.error as Boom)?.output?.statusCode;
 
@@ -255,7 +503,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                 const attempt = reconnectAttemptsMap.get(id) ?? 0;
                 if (hasExceededReconnectAttempts(attempt)) {
                   logger.error(
-                    `Sessão ${name} excedeu o limite de ${MAX_RECONNECT_ATTEMPTS} tentativas de reconexão; status marcado como DISCONNECTED`
+                    `Sessão ${name} excedeu o limite de ${MAX_RECONNECT_ATTEMPTS} tentativas de reconexão; status marcado como DISCONNECTED, nova tentativa em ${SLOW_RETRY_DELAY_MS / 60000} min`
                   );
                   reconnectAttemptsMap.delete(id);
                   await whatsapp.update({ status: "DISCONNECTED" });
@@ -263,6 +511,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                     action: "update",
                     session: serializeWhatsappForSocket(whatsapp)
                   });
+                  scheduleSlowRetry(id, name);
                 } else {
                   reconnectAttemptsMap.set(id, attempt + 1);
                   const delay = calculateReconnectDelay(attempt);
@@ -286,6 +535,8 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
 
             if (connection === "open") {
               reconnectAttemptsMap.delete(id);
+              clearSlowRetry(id);
+              markConnectionOpened(id);
 
               await whatsapp.update({
                 status: "CONNECTED",
@@ -418,7 +669,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
               if (ticket) {
                 io.to(ticket.id.toString())
                   .to(`company-${whatsapp.companyId}-${ticket.status}`)
-                  .to(`queue-${ticket.queueId}-${ticket.status}`)
+                  .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
                   .emit(`company-${whatsapp.companyId}-presence`, {
                     ticketId: ticket.id,
                     presence: presences[remoteJid].lastKnownPresence

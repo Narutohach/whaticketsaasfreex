@@ -1,165 +1,76 @@
-import React, { useContext, useState, useEffect, useRef } from 'react';
+import React, { useContext, useState, useEffect } from "react";
 import { useHistory } from "react-router-dom";
+import { Typography, useTheme } from "@mui/material";
+import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
+import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import { toast } from "react-toastify";
 
 import api from "../../services/api";
-import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
-import {
-  Table,
-  TableHead,
-  TableBody,
-  TableCell,
-  TableRow,
-  IconButton,
-} from "@mui/material";
-import { makeStyles } from "../../styles/makeStyles";
-import { i18n } from "../../translate/i18n";
-import { head } from "lodash";
-import { ToastContainer, toast } from 'react-toastify';
-import Grid from "@mui/material/Grid";
-import MenuItem from "@mui/material/MenuItem";
-import FormControl from "@mui/material/FormControl";
-import InputLabel from "@mui/material/InputLabel";
-import Select from "@mui/material/Select";
-import FormHelperText from "@mui/material/FormHelperText";
-import TextField from "@mui/material/TextField";
-import Title from "../Title";
-import Paper from "@mui/material/Paper";
-import Typography from "@mui/material/Typography";
-import useSettings from "../../hooks/useSettings";
-import { grey, blue } from "@mui/material/colors";
-import { Tabs, Tab } from "@mui/material";
 import ButtonWithSpinner from "../ButtonWithSpinner";
 
-
-const useStyles = makeStyles((theme) => ({
-  root: {
-    width: "100%",
+const LOGO_TARGETS = [
+  {
+    value: "interno",
+    title: "Logotipo Interno (Tema Claro)",
+    subtitle: "Exibido no menu lateral quando o tema claro está ativo.",
   },
-  mainPaper: {
-    width: "100%",
-    flex: 1,
-    padding: theme.spacing(2),
+  {
+    value: "logo_w",
+    title: "Logotipo Dark (Tema Escuro)",
+    subtitle: "Exibido no menu lateral quando o modo escuro está ativo.",
   },
-  container: {
-    paddingTop: theme.spacing(4),
-    paddingBottom: theme.spacing(4),
+  {
+    value: "login",
+    title: "Tela de Login",
+    subtitle: "Logo principal exibida na tela de entrada do sistema.",
   },
-  fixedHeightPaper: {
-    padding: theme.spacing(2),
-    display: "flex",
-    overflow: "auto",
-    flexDirection: "column",
-    height: 240,
+  {
+    value: "signup",
+    title: "Tela de Registro",
+    subtitle: "Logo exibida no formulário de cadastro de novas empresas.",
   },
-  tab: {
-    background: theme.palette.optionsBackground,
-    borderRadius: 4,
-    width: "100%",
-    "& .MuiTab-wrapper": {
-      color: theme.mode === "light" ? "#128c7e" : "#5eead4"
-    },
-    "& .MuiTabs-flexContainer": {
-      justifyContent: "center"
-    }
-
-
+  {
+    value: "favicon",
+    title: "Favicon do Navegador",
+    subtitle: "Ícone da aba do navegador (.ico, .png ou .svg).",
   },
-  paper: {
-    padding: theme.spacing(2),
-    display: "flex",
-    alignItems: "center",
-    marginBottom: 12,
-    width: "100%",
-  },
-  cardAvatar: {
-    fontSize: "55px",
-    color: grey[500],
-    backgroundColor: "#ffffff",
-    width: theme.spacing(7),
-    height: theme.spacing(7),
-  },
-  cardTitle: {
-    fontSize: "18px",
-    color: blue[700],
-  },
-  cardSubtitle: {
-    color: grey[600],
-    fontSize: "14px",
-  },
-  alignRight: {
-    textAlign: "right",
-  },
-  fullWidth: {
-    width: "100%",
-  },
-  selectContainer: {
-    width: "100%",
-    textAlign: "left",
-  },
-  buttonContainer: {
-    textAlign: "right",
-    padding: theme.spacing(1),
-  },
-  fileInput: {
-  	background: "red",
-  },
-  fileInputLabel: {
-    display: "inline-block",
-    backgroundColor: "#7c7c7c",
-    color: "#fff",
-    padding: "8px 16px",
-    borderRadius: "4px",
-    cursor: "pointer",
-    "& input": {
-      display: "none",
-    },
-  },
-}));
+];
 
 const Uploader = () => {
   const [file, setFile] = useState(null);
-  const [uploaded, setUploaded] = useState(false);
-  const [selectedOption, setSelectedOption] = useState("");
-  const classes = useStyles();
+  const [selectedOption, setSelectedOption] = useState("interno");
+  const [selectedFileName, setSelectedFileName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const theme = useTheme();
+  const isDark = theme.palette.mode === "dark";
   const { user } = useContext(AuthContext);
-  const { profile } = user;
   const history = useHistory();
-  const [selectedFileName, setSelectedFileName] = useState('');
 
-	
-
-  // trava para nao acessar pagina que não pode 
   useEffect(() => {
-    async function fetchData() {
-      if (!user.super) {
-        toast.error("Sem permissão para acessar!");
-        setTimeout(() => {
-          history.push(`/`)
-        }, 500);
-      }
+    if (!user.super) {
+      toast.error("Sem permissão para acessar!");
+      setTimeout(() => {
+        history.push(`/`);
+      }, 500);
     }
-    fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const handleFileChange = (event) => {
+    const selectedFile = event.target.files[0];
+    const allowedTypes = ["image/png", "image/x-icon", "image/svg+xml"];
 
-const handleFileChange = (event) => {
-  const selectedFile = event.target.files[0];
-  const allowedTypes = ["image/png", "image/x-icon", "image/svg+xml"];
-  
-  if (selectedFile && allowedTypes.includes(selectedFile.type)) {
-    setFile(selectedFile);
-    setSelectedFileName(selectedFile.name);
-  } else {
-    setFile(null);
-    setSelectedFileName(null);
-    toast.error("Use somente arquivos em formato PNG, ICO ou SVG!");
-  }
-};
-
-  const handleOptionChange = (event) => {
-    setSelectedOption(event.target.value);
+    if (selectedFile && allowedTypes.includes(selectedFile.type)) {
+      setFile(selectedFile);
+      setSelectedFileName(selectedFile.name);
+    } else {
+      setFile(null);
+      setSelectedFileName("");
+      toast.error("Use somente arquivos em formato PNG, ICO ou SVG!");
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -175,110 +86,181 @@ const handleFileChange = (event) => {
       return;
     }
 
+    setSubmitting(true);
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append("file", file);
     try {
-      const response = await api.post(`/settings/media-upload?ref=${selectedOption}`, formData);
+      const response = await api.post(
+        `/settings/media-upload?ref=${selectedOption}`,
+        formData
+      );
 
-      if (response.data.mensagem === 'Arquivo Anexado') {
-        setUploaded(true);
+      if (response.data.mensagem === "Arquivo Anexado") {
         toast.success("Arquivo enviado com sucesso!");
         window.location.reload();
-
       }
     } catch (error) {
-      console.log(error);
+      toast.error("Erro ao enviar o arquivo.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-return (
-  <>
-    <Grid spacing={3} container>
-      <Tabs
-        value={0}
-        indicatorColor="primary"
-        textColor="primary"
-        scrollButtons={true}
-        variant="scrollable"
-        className={classes.tab}
+  const cardBg = isDark ? "rgba(15, 23, 42, 0.75)" : "#ffffff";
+  const borderCol = isDark ? "rgba(255, 255, 255, 0.08)" : "#e2e8f0";
+  const textPrimary = isDark ? "#f8fafc" : "#0f172a";
+  const textMuted = isDark ? "#94a3b8" : "#64748b";
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      style={{
+        maxWidth: 820,
+        display: "flex",
+        flexDirection: "column",
+        gap: 20,
+      }}
+    >
+      <div>
+        <Typography
+          style={{ fontWeight: 800, fontSize: "1.02rem", color: textPrimary }}
+        >
+          Identidade Visual & Logotipos
+        </Typography>
+        <Typography style={{ fontSize: "0.8rem", color: textMuted, marginTop: 2 }}>
+          Selecione onde o logotipo será aplicado e envie um arquivo em formato PNG, SVG ou ICO.
+        </Typography>
+      </div>
+
+      {/* 1. Seleção de Destino em Cards */}
+      <div
         style={{
-          marginBottom: 20,
-          marginTop: 20
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
+          gap: 12,
         }}
       >
-        <Tab label="Logotipos / Ícones" />
-      </Tabs>
-
-      <form onSubmit={handleSubmit} className={classes.fullWidth}>
-      
-      	<Grid
-          style={{ display: 'flex' }}
-          size={{
-            xs: 12,
-            sm: 12,
-            md: 12
-          }}>
-          <FormControl className={classes.selectContainer}>
-            <InputLabel id="selectOption-label">Escolha uma opção:</InputLabel>
-            <Select
-              labelId="selectOption-label"
-              value={selectedOption}
-              onChange={handleOptionChange}
-              style={{ marginTop: 15, marginBottom: 15}}
+        {LOGO_TARGETS.map((target) => {
+          const active = selectedOption === target.value;
+          return (
+            <div
+              key={target.value}
+              onClick={() => setSelectedOption(target.value)}
+              style={{
+                padding: "14px 16px",
+                borderRadius: 12,
+                backgroundColor: active
+                  ? isDark
+                    ? "rgba(16, 185, 129, 0.12)"
+                    : "rgba(16, 185, 129, 0.08)"
+                  : cardBg,
+                border: active
+                  ? "1px solid #10b981"
+                  : `1px solid ${borderCol}`,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
             >
-              <MenuItem value="signup">Tela de Registro</MenuItem>
-              <MenuItem value="login">Tela de Login</MenuItem>
-              <MenuItem value="interno">Logotipo Interno</MenuItem>
-              <MenuItem value="logo_w">Logotipo Dark</MenuItem>
-              <MenuItem value="favicon">Favicon.Ico</MenuItem>
-              {/*<MenuItem value="favicon-256x256">Ícone 256x256</MenuItem>
-              <MenuItem value="apple-touch-icon">Apple Touch Icon</MenuItem>*/}
-            </Select>
-          </FormControl>
-        </Grid>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: 4,
+                }}
+              >
+                <ImageOutlinedIcon
+                  style={{
+                    fontSize: 18,
+                    color: active ? "#10b981" : textMuted,
+                  }}
+                />
+                {active && (
+                  <CheckCircleRoundedIcon
+                    style={{ fontSize: 18, color: "#10b981" }}
+                  />
+                )}
+              </div>
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.86rem",
+                  color: active ? "#10b981" : textPrimary,
+                }}
+              >
+                {target.title}
+              </div>
+              <div
+                style={{
+                  fontSize: "0.75rem",
+                  color: textMuted,
+                  marginTop: 2,
+                  lineHeight: 1.4,
+                }}
+              >
+                {target.subtitle}
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
+      {/* 2. Área de Upload */}
+      <label
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          padding: "28px 20px",
+          borderRadius: 14,
+          border: file
+            ? "2px dashed #10b981"
+            : `2px dashed ${isDark ? "rgba(148,163,184,0.28)" : "#cbd5e1"}`,
+          backgroundColor: cardBg,
+          cursor: "pointer",
+          textAlign: "center",
+        }}
+      >
+        <input
+          type="file"
+          accept=".png,.ico,.svg"
+          onChange={handleFileChange}
+          style={{ display: "none" }}
+        />
+        <CloudUploadOutlinedIcon
+          style={{ fontSize: 34, color: "#10b981" }}
+        />
+        <div
+          style={{
+            fontWeight: 700,
+            fontSize: "0.9rem",
+            color: textPrimary,
+          }}
+        >
+          {selectedFileName
+            ? `Arquivo selecionado: ${selectedFileName}`
+            : "Clique aqui para escolher a imagem (PNG, SVG ou ICO)"}
+        </div>
+        <div style={{ fontSize: "0.75rem", color: textMuted }}>
+          Recomendado fundo transparente
+        </div>
+      </label>
 
-        <Grid
-          style={{ display: 'flex' }}
-          size={{
-            xs: 12,
-            sm: 12,
-            md: 12
-          }}>
-  			<FormControl className={classes.fullWidth}>
-   				<label className={classes.fileInputLabel}>
-      			<input
-        			type="file"
-        			onChange={handleFileChange}
-        			className={classes.fileInput}
-                    style={{ marginTop: 15, marginBottom: 15 }}
-      			/>
-      			{selectedFileName ? selectedFileName : 'Escolher imagem em PNG'}
-    			</label>
-  			</FormControl>
-		</Grid>
-        
-        <Grid
-          style={{ display: 'flex' }}
-          size={{
-            xs: 12,
-            sm: 12,
-            md: 12
-          }}>
-          <ButtonWithSpinner
-            type="submit"
-            className={`${classes.fullWidth} ${classes.button}`}
-            style={{ marginTop: 15, marginBottom: 15}}
-            variant="contained"
-            color="primary"
-          >
-            ENVIAR ARQUIVO
-          </ButtonWithSpinner>
-        </Grid>
-      </form>
-    </Grid>
-  </>
-);
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <ButtonWithSpinner
+          type="submit"
+          loading={submitting}
+          variant="contained"
+          color="primary"
+          style={{ padding: "8px 24px" }}
+        >
+          Enviar Logotipo
+        </ButtonWithSpinner>
+      </div>
+    </form>
+  );
 };
 
 export default Uploader;

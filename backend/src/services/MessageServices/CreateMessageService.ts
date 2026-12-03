@@ -1,3 +1,4 @@
+import { queueRoom } from "../../helpers/QueueRoom";
 import { getIO } from "../../libs/socket";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
@@ -60,12 +61,19 @@ const CreateMessageService = async ({
   }
 
   const io = getIO();
-  io.to(message.ticketId.toString())
+  let target = io
+    .to(message.ticketId.toString())
     .to(`company-${companyId}-${message.ticket.status}`)
     .to(`company-${companyId}-notification`)
-    .to(`queue-${message.ticket.queueId}-${message.ticket.status}`)
-    .to(`queue-${message.ticket.queueId}-notification`)
-    .emit(`company-${companyId}-appMessage`, {
+    .to(queueRoom(message.companyId, message.ticket.queueId, message.ticket.status))
+    .to(queueRoom(message.companyId, message.ticket.queueId, "notification"));
+  // Atendente não-admin não entra nas salas de status "open"; sem isto, ticket
+  // atribuído a ele mas sem fila (ou fora das filas dele) não atualizava a
+  // lista (última mensagem/contador) até recarregar a página.
+  if (message.ticket.userId) {
+    target = target.to(`user-${message.ticket.userId}`);
+  }
+  target.emit(`company-${companyId}-appMessage`, {
       action: "create",
       message,
       ticket: message.ticket,

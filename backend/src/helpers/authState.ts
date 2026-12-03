@@ -16,17 +16,64 @@ const KEY_MAP: { [T in keyof SignalDataTypeMap]: string } = {
   "sender-key-memory": "senderKeyMemory"
 };
 
+// Gravações pendentes de todas as conexões, para o desligamento do servidor
+// (deploy) esperar terminarem. Ver flushAllAuthStates.
+const pendingSaves = new Set<Promise<void>>();
+
+export const flushAllAuthStates = async (): Promise<void> => {
+  while (pendingSaves.size) {
+    await Promise.all(Array.from(pendingSaves));
+  }
+};
+
+/**
+ * Grava o estado sempre em série e sempre com a versão mais nova.
+ *
+ * Antes cada atualização de chave disparava uma gravação do bloco inteiro sem
+ * esperar a anterior: gravações sobrepostas podiam terminar fora de ordem (uma
+ * versão velha sobrescrevendo a nova) e um reinício no meio perdia as últimas
+ * chaves. A sessão voltava com chaves antigas — "Bad MAC", "Over 2000 messages
+ * into the future" — e a conexão parava de receber mensagens.
+ */
+export const createSerializedSaver = (
+  write: () => Promise<void>
+): (() => Promise<void>) => {
+  let running: Promise<void> | null = null;
+  let dirty = false;
+
+  const loop = async () => {
+    while (dirty) {
+      dirty = false;
+      await write();
+    }
+  };
+
+  return () => {
+    dirty = true;
+    if (!running) {
+      running = loop().finally(() => {
+        pendingSaves.delete(running!);
+        running = null;
+      });
+      pendingSaves.add(running);
+    }
+    return running;
+  };
+};
+
 const authState = async (
   whatsapp: Whatsapp
-): Promise<{ state: AuthenticationState; saveState: () => void }> => {
+): Promise<{ state: AuthenticationState; saveState: () => Promise<void> }> => {
   let creds: AuthenticationCreds;
   let keys: any = {};
 
-  const saveState = async () => {
+  const writeState = async () => {
     try {
-      await whatsapp.update({
-        session: JSON.stringify({ creds, keys }, BufferJSON.replacer, 0)
-      });
+      // O texto é montado na hora da gravação: sempre o estado mais recente.
+      await Whatsapp.update(
+        { session: JSON.stringify({ creds, keys }, BufferJSON.replacer, 0) },
+        { where: { id: whatsapp.id } }
+      );
     } catch (error) {
       // Nunca logar o objeto de erro inteiro: o erro do Sequelize traz o SQL e os
       // parametros da query, ou seja, a sessao/credenciais do Baileys por completo.
@@ -37,6 +84,8 @@ const authState = async (
       );
     }
   };
+
+  const saveState = createSerializedSaver(writeState);
 
   // const getSessionDatabase = await whatsappById(whatsapp.id);
 

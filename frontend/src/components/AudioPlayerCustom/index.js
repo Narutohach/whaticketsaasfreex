@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from "react";
 import { makeStyles } from "../../styles/makeStyles";
+import api from "../../services/api";
 import IconButton from "@mui/material/IconButton";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
@@ -89,7 +90,17 @@ const formatTime = (seconds) => {
   return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
 };
 
-const AudioPlayerCustom = ({ url }) => {
+const AudioPlayerCustom = ({ url: initialUrl, mp3Url: initialMp3Url, messageId }) => {
+  // Links assinados vencem: se o arquivo deixar de carregar, pede um link
+  // novo ao servidor (uma vez) em vez de deixar o player travado em 00:00.
+  const [url, setUrl] = useState(initialUrl);
+  const [mp3Url, setMp3Url] = useState(initialMp3Url);
+  const [refreshed, setRefreshed] = useState(false);
+  useEffect(() => {
+    setUrl(initialUrl);
+    setMp3Url(initialMp3Url);
+    setRefreshed(false);
+  }, [initialUrl, initialMp3Url]);
   const classes = useStyles();
   const audioRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -101,12 +112,32 @@ const AudioPlayerCustom = ({ url }) => {
 
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
 
+  // iPhone não toca OGG: usa a cópia em MP3 (link assinado próprio). Se o
+  // MP3 não existir, volta para o original.
+  const [useOriginal, setUseOriginal] = useState(false);
   const getSourceUrl = () => {
-    let sourceUrl = url;
-    if (isIOS && sourceUrl && sourceUrl.endsWith(".ogg")) {
-      sourceUrl = sourceUrl.replace(".ogg", ".mp3");
+    if (isIOS && mp3Url && !useOriginal) return mp3Url;
+    return url;
+  };
+
+  const handleAudioError = async () => {
+    // 1º: no iPhone, MP3 inexistente → tenta o original.
+    if (isIOS && mp3Url && !useOriginal) {
+      setUseOriginal(true);
+      return;
     }
-    return sourceUrl;
+    // 2º: link vencido → pede um novo (uma vez).
+    if (messageId && !refreshed) {
+      setRefreshed(true);
+      try {
+        const { data } = await api.get(`/messages/media/${messageId}`);
+        setUseOriginal(false);
+        setMp3Url(data.mediaUrlMp3);
+        setUrl(data.mediaUrl);
+      } catch (err) {
+        // Sem acesso ou arquivo removido: o player fica como está.
+      }
+    }
   };
 
   useEffect(() => {
@@ -168,6 +199,7 @@ const AudioPlayerCustom = ({ url }) => {
       <audio
         ref={audioRef}
         src={getSourceUrl()}
+        onError={handleAudioError}
         preload="metadata"
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}

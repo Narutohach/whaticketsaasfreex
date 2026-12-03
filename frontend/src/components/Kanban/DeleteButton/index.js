@@ -35,8 +35,23 @@ export default function DeleteButton({userProfile, ticket, setTickets}) {
             perform="ticket-options:deleteTicket"
             yes={() => (
 				<Tooltip title="Excluir atendimento">
-					<IconButton disableRipple edge="end" size="small" onClick={handleOpenConfirmationModal}>
-						<DeleteOutlineIcon style={{ color: "#4d4d4d" }} fontSize="small" />
+					<IconButton
+						disableRipple
+						edge="end"
+						size="small"
+						onClick={handleOpenConfirmationModal}
+						sx={{
+							color: (theme) => theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+							borderRadius: "8px",
+							padding: "5px",
+							transition: "all 0.15s ease",
+							"&:hover": {
+								color: "#ef4444",
+								backgroundColor: "rgba(239, 68, 68, 0.12)",
+							},
+						}}
+					>
+						<DeleteOutlineIcon style={{ fontSize: 18 }} />
 					</IconButton>
 				</Tooltip>
             )}

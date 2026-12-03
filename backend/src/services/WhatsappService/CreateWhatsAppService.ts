@@ -1,3 +1,4 @@
+import { MIN_API_TOKEN_LENGTH } from "../../middleware/tokenAuth";
 import * as Yup from "yup";
 
 import AppError from "../../errors/AppError";
@@ -6,6 +7,7 @@ import Company from "../../models/Company";
 import Plan from "../../models/Plan";
 import AssociateWhatsappQueue from "./AssociateWhatsappQueue";
 import { encrypt } from "../../helpers/crypto";
+import { resolveMetaCredentials } from "../../helpers/MetaConnectionCredentials";
 
 interface Request {
   name: string;
@@ -22,6 +24,7 @@ interface Request {
   phoneNumberId?: string;
   wabaId?: string;
   apiVersion?: string;
+  metaAppSecret?: string | null;
   transferQueueId?: number;
   timeToTransfer?: number;    
   promptId?: number;
@@ -29,6 +32,7 @@ interface Request {
   timeUseBotQueues?: number;
   expiresTicket?: number;
   expiresInactiveMessage?: string;
+  contactsVisibility?: string;
 }
 
 interface Response {
@@ -51,13 +55,15 @@ const CreateWhatsAppService = async ({
   phoneNumberId,
   wabaId,
   apiVersion = "v20.0",
+  metaAppSecret,
   transferQueueId,
   timeToTransfer,    
   promptId,
   maxUseBotQueues = 3,
   timeUseBotQueues = 0,
   expiresTicket = 0,
-  expiresInactiveMessage = ""
+  expiresInactiveMessage = "",
+  contactsVisibility = "company"
 }: Request): Promise<Response> => {
   const company = await Company.findOne({
     where: {
@@ -123,6 +129,10 @@ const CreateWhatsAppService = async ({
     throw new AppError("ERR_WAPP_GREETING_REQUIRED");
   }
 
+  if (provider !== "meta_cloud" && token && token.length < MIN_API_TOKEN_LENGTH) {
+    throw new AppError("ERR_API_TOKEN_TOO_SHORT");
+  }
+
   let finalToken = token;
   if (provider === "meta_cloud" && token) {
     finalToken = encrypt(token);
@@ -143,13 +153,15 @@ const CreateWhatsAppService = async ({
       phoneNumberId,
       wabaId,
       apiVersion,
+      ...resolveMetaCredentials({ provider, metaAppSecret }),
       transferQueueId,
-      timeToTransfer,	  
+      timeToTransfer,
       promptId,
       maxUseBotQueues,
       timeUseBotQueues,
       expiresTicket,
-      expiresInactiveMessage
+      expiresInactiveMessage,
+      contactsVisibility: contactsVisibility === "queues" ? "queues" : "company"
     },
     { include: ["queues"] }
   );

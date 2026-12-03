@@ -1,8 +1,10 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
-import Whatsapp from "../models/Whatsapp";
+import { Op } from "sequelize";
 import { logger } from "../utils/logger";
-import { getIO } from "../libs/socket";
+import Whatsapp from "../models/Whatsapp";
+import { decrypt } from "../helpers/crypto";
+import HandleMetaWebhookService from "../services/Channels/HandleMetaWebhookService";
 
 // Comparação em tempo constante. timingSafeEqual lança quando os buffers têm
 // tamanhos diferentes, por isso o tamanho é checado antes.
@@ -19,14 +21,48 @@ const safeCompare = (a: string, b: string): boolean => {
 
 const SIGNATURE_PREFIX = "sha256=";
 
+/**
+ * App Secrets que podem ter assinado este webhook: o do app da Hacto (env) e
+ * o das conexões citadas no payload que estão num app da Meta do PRÓPRIO
+ * cliente. Buscar pela conexão do phone_number_id do payload é seguro: quem
+ * forjar o payload não conhece o App Secret daquela conexão.
+ */
+const candidateSecrets = async (body: any): Promise<string[]> => {
+  const secrets: string[] = [];
+  if (process.env.META_APP_SECRET) secrets.push(process.env.META_APP_SECRET);
+
+  const phoneNumberIds = new Set<string>();
+  (Array.isArray(body?.entry) ? body.entry : []).forEach((entry: any) => {
+    (Array.isArray(entry?.changes) ? entry.changes : []).forEach((change: any) => {
+      const id = change?.value?.metadata?.phone_number_id;
+      if (id) phoneNumberIds.add(String(id));
+    });
+  });
+  if (phoneNumberIds.size === 0) return secrets;
+
+  const connections = await Whatsapp.findAll({
+    where: { phoneNumberId: { [Op.in]: [...phoneNumberIds] }, metaAppSecret: { [Op.ne]: null } },
+    attributes: ["id", "metaAppSecret"]
+  });
+  connections.forEach(connection => {
+    try {
+      const secret = decrypt(connection.metaAppSecret);
+      if (secret && !secrets.includes(secret)) secrets.push(secret);
+    } catch {
+      logger.error(`Meta webhook: App Secret da conexão ${connection.id} não pôde ser lido`);
+    }
+  });
+  return secrets;
+};
+
 // A Meta assina todo POST com HMAC-SHA256 do corpo bruto usando o app secret.
-const isValidSignature = (req: Request): boolean => {
-  const appSecret = process.env.META_APP_SECRET;
+const isValidSignature = async (req: Request): Promise<boolean> => {
+  const secrets = await candidateSecrets(req.body);
 
   // Instalações existentes não têm META_APP_SECRET definido. Recusar tudo
   // aqui derrubaria o webhook delas em produção, então a escolha é seguir
   // sem validar e registrar o aviso em vez de quebrar quem já está no ar.
-  if (!appSecret) {
+  if (secrets.length === 0) {
     logger.warn(
       "META_APP_SECRET não configurado: webhook da Meta sendo aceito SEM verificação de assinatura"
     );
@@ -51,12 +87,10 @@ const isValidSignature = (req: Request): boolean => {
     return false;
   }
 
-  const expected = crypto
-    .createHmac("sha256", appSecret)
-    .update(rawBody)
-    .digest("hex");
-
-  return safeCompare(expected, signature.slice(SIGNATURE_PREFIX.length));
+  const received = signature.slice(SIGNATURE_PREFIX.length);
+  return secrets.some(secret =>
+    safeCompare(crypto.createHmac("sha256", secret).update(rawBody).digest("hex"), received)
+  );
 };
 
 export const verify = async (req: Request, res: Response): Promise<Response> => {
@@ -84,46 +118,37 @@ export const verify = async (req: Request, res: Response): Promise<Response> => 
     return res.status(200).send(challenge);
   }
 
+  // Webhook cadastrado no app da Meta do próprio cliente: usa o verify token
+  // gerado para a conexão dele (mostrado na tela da conexão).
+  if (mode === "subscribe" && typeof token === "string" && token.length >= 16) {
+    const connection = await Whatsapp.findOne({ where: { metaVerifyToken: token }, attributes: ["id"] });
+    if (connection) {
+      logger.info(`Meta webhook verificado com o token da conexão ${connection.id}`);
+      return res.status(200).send(challenge);
+    }
+  }
+
   return res.status(403).json({ error: "Verification failed" });
 };
 
 export const handle = async (req: Request, res: Response): Promise<Response> => {
-  if (!isValidSignature(req)) {
+  if (!(await isValidSignature(req))) {
     logger.warn("Webhook da Meta rejeitado: X-Hub-Signature-256 inválida ou ausente");
     return res.status(401).send("INVALID_SIGNATURE");
   }
 
   const body = req.body;
 
-  if (body.object === "whatsapp_business_account") {
+  if (body?.object === "whatsapp_business_account") {
     try {
-      const entry = body.entry?.[0];
-      const changes = entry?.changes?.[0];
-      const value = changes?.value;
-
-      if (value) {
-        const phoneNumberId = value.metadata?.phone_number_id;
-        const messages = value.messages;
-        const statuses = value.statuses;
-
-        logger.info(`Received Meta Cloud API webhook for phone_number_id: ${phoneNumberId}`);
-
-        // Find associated whatsapp connection
-        const whatsapp = await Whatsapp.findOne({
-          where: { number: phoneNumberId }
-        });
-
-        if (whatsapp) {
-          const io = getIO();
-          // Emit or enqueue for message pipeline
-          if (messages && messages.length > 0) {
-            io.to(`company-${whatsapp.companyId}-mainchannel`).emit(`company-${whatsapp.companyId}-meta-message`, {
-              whatsappId: whatsapp.id,
-              messages
-            });
-          }
-        }
-      }
+      // A busca antes era por `number: phoneNumberId`, coluna que a conexão
+      // Meta nunca preenche com esse valor — nenhum evento chegava ao
+      // pipeline. O serviço busca pela coluna phoneNumberId e despacha para
+      // o wbotMessageListener (contato, ticket, filas, chatbot, ack).
+      const result = await HandleMetaWebhookService(body);
+      logger.info(
+        `Meta webhook: ${result.messages} mensagem(ns), ${result.statuses} status despachados`
+      );
 
       return res.status(200).send("EVENT_RECEIVED");
     } catch (err: any) {

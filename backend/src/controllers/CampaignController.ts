@@ -25,6 +25,7 @@ import TicketTag from "../models/TicketTag";
 import { CancelService } from "../services/CampaignService/CancelService";
 import { RestartService } from "../services/CampaignService/RestartService";
 import { logger } from "../utils/logger";
+import ContactRiskService from "../services/CampaignService/ContactRiskService";
 
 type IndexQuery = {
   searchParam: string;
@@ -326,4 +327,14 @@ export const deleteMedia = async (
   } catch (err: any) {
     throw new AppError(err.message);
   }
+};
+
+/** Aviso de risco antes de salvar a campanha: contatos que nunca conversaram com a empresa. */
+export const contactRisk = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId } = req.user;
+  const contactListId = Number(req.query.contactListId);
+  const whatsappId = req.query.whatsappId ? Number(req.query.whatsappId) : undefined;
+  if (!contactListId) throw new AppError("ERR_NO_CONTACTLIST_FOUND", 400);
+  const result = await ContactRiskService({ companyId, contactListId, whatsappId });
+  return res.status(200).json(result);
 };

@@ -33,6 +33,7 @@ import Title from '../../../components/Title';
 import api from '../../../services/api';
 import { i18n } from '../../../translate/i18n';
 import zipFiles from '../../../utils/zipFiles';
+import { formatPhone, formatContactNumber } from "../../../utils/formatPhone";
 
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
@@ -274,7 +275,7 @@ const TicketsReports = () => {
                 <TableRow key={ticket.id}>
                   <TableCell align="center">{ticket.id}</TableCell>
                   <TableCell align="center">{ticket.contact.name}</TableCell>
-                  <TableCell align="center">{ticket.contact.number}</TableCell>
+                  <TableCell align="center">{formatContactNumber(ticket.contact)}</TableCell>
                   <TableCell align="center">
                     {formateDate(ticket.createdAt)}
                   </TableCell>

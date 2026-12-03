@@ -67,5 +67,11 @@ export const closeTestServer = async (): Promise<void> => {
     getIO().close(() => resolve());
   });
 
+  // Algumas rotas disparam trabalho em segundo plano depois de responder
+  // (ex.: marcar como lido + recibo de leitura ao listar mensagens). Fechar o
+  // banco no meio disso derrubava a suíte com "getConnection was called after
+  // the connection manager was closed". Dá um respiro para terminarem.
+  await new Promise(resolve => setTimeout(resolve, 500));
+
   await sequelize.close();
 };

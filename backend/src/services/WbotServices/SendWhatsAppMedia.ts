@@ -1,15 +1,14 @@
+import { contactJid } from "../../helpers/ContactJid";
 import { WAMessage, AnyMessageContent } from "@whiskeysockets/baileys";
 import * as Sentry from "@sentry/node";
 import fs from "fs";
-import { exec } from "child_process";
-import path from "path";
-import ffmpeg from "fluent-ffmpeg";
 import AppError from "../../errors/AppError";
 import GetTicketWbotWithRetry from "../../helpers/GetTicketWbotWithRetry";
 import Ticket from "../../models/Ticket";
+import PersistSentMessage from "./PersistSentMessage";
 import mime from "mime-types";
 
-import ffmpegPath from "ffmpeg-static";
+import convertAudioToOgg from "../../helpers/ConvertAudioToOgg";
 import formatBody from "../../helpers/Mustache";
 
 interface Request {
@@ -20,39 +19,6 @@ interface Request {
   isForwarded?: boolean;  
 }
 
-ffmpeg.setFfmpegPath(ffmpegPath);
-
-const publicFolder = path.resolve(__dirname, "..", "..", "..", "public");
-
-const processAudio = async (audio: string, companyId: string): Promise<string> => {
-  const outputAudio = `${publicFolder}/company${companyId}/${new Date().getTime()}.ogg`;
-  return new Promise((resolve, reject) => {
-    exec(
-      `${ffmpegPath} -i ${audio} -vn -c:a libopus -b:a 128k ${outputAudio} -y`,
-      (error, _stdout, _stderr) => {
-        if (error) reject(error);
-        fs.unlinkSync(audio);
-        resolve(outputAudio);
-      }
-    );
-  });
-};
-
-const processAudioFile = async (audio: string, companyId: string): Promise<string> => {
-  const outputAudio = `${publicFolder}/company${companyId}/${new Date().getTime()}.mp3`;
-  return new Promise((resolve, reject) => {
-    exec(
-      `${ffmpegPath} -i ${audio} -vn -ar 44100 -ac 2 -b:a 192k ${outputAudio}`,
-      (error, _stdout, _stderr) => {
-        if (error) reject(error);
-        fs.unlinkSync(audio);
-        resolve(outputAudio);
-      }
-    );
-  });
-};
-
-
 export const getMessageOptions = async (
   fileName: string,
   pathMedia: string,
@@ -60,12 +26,11 @@ export const getMessageOptions = async (
   body: string = " "
 ): Promise<any> => {
   const mimeType = mime.lookup(pathMedia);
-  const typeMessage = mimeType.split("/")[0];
-
   try {
     if (!mimeType) {
       throw new Error("Invalid mimetype");
     }
+    const typeMessage = mimeType.split("/")[0];
     let options: AnyMessageContent;
 
     if (typeMessage === "video") {
@@ -76,21 +41,12 @@ export const getMessageOptions = async (
         // gifPlayback: true
       };
     } else if (typeMessage === "audio") {
-      const typeAudio = true; //fileName.includes("audio-record-site");
-      const convert = await processAudio(pathMedia, companyId);
-      if (typeAudio) {
-        options = {
-          audio: fs.readFileSync(convert),
-		  mimetype: "audio/ogg; codecs=opus",
-		  ptt: true, // Certifique-se de que PTT está definido corretamente
-        };
-      } else {
-        options = {
-          audio: fs.readFileSync(convert),
-          mimetype: typeAudio ? "audio/mp4" : mimeType,
-          ptt: true
-        };
-      }
+      const convertedAudio = await convertAudioToOgg(pathMedia);
+      options = {
+        audio: convertedAudio,
+        mimetype: "audio/ogg; codecs=opus",
+        ptt: true
+      };
     } else if (typeMessage === "document") {
       options = {
         document: fs.readFileSync(pathMedia),
@@ -121,10 +77,6 @@ export const getMessageOptions = async (
 };
 
 
-import Whatsapp from "../../models/Whatsapp";
-import { ChannelProviderFactory } from "../Channels/ChannelProviderFactory";
-import { createSignedCompanyMediaUrl } from "../../helpers/SignedCompanyMedia";
-
 const SendWhatsAppMedia = async ({
   media,
   ticket,
@@ -132,43 +84,12 @@ const SendWhatsAppMedia = async ({
   isForwarded = false
 }: Request): Promise<any> => {
   try {
-    let whatsapp = ticket.whatsapp;
-    if (!whatsapp && ticket.whatsappId) {
-      whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
-    }
-
     const bodyMessage = formatBody(body, ticket.contact);
 
-    if (whatsapp && (whatsapp.provider === "meta_cloud" || whatsapp.provider === "meta")) {
-      const channel = ChannelProviderFactory.getProvider(whatsapp);
-      const mediaUrl = createSignedCompanyMediaUrl(
-        ticket.companyId,
-        media.filename || path.basename(media.path)
-      );
-      if (!mediaUrl) {
-        throw new Error("Não foi possível gerar URL segura para a mídia");
-      }
-      const sent = await channel.sendMedia({
-        to: ticket.contact.number,
-        mediaPath: mediaUrl,
-        mediaType: media.mimetype,
-        caption: bodyMessage,
-        filename: media.originalname
-      });
-
-      await ticket.update({ lastMessage: bodyMessage });
-      return {
-        key: {
-          id: sent.id,
-          remoteJid: `${ticket.contact.number}@s.whatsapp.net`,
-          fromMe: true
-        }
-      };
-    }
-
+    // Conexões meta_cloud seguem o mesmo caminho: a ponte de
+    // MetaSocketAdapter faz upload do buffer para a Graph API (sem depender
+    // de URL pública/assinada) e ecoa a mensagem para ser gravada no banco.
     const wbot = await GetTicketWbotWithRetry(ticket);
-    const companyId = ticket.companyId.toString();
-
     const pathMedia = media.path;
     const mimeType = media.mimetype;
     const typeMessage = mimeType.split("/")[0];
@@ -190,9 +111,9 @@ const SendWhatsAppMedia = async ({
         };
       } else {
         // Converte para OGG se não for
-        const convert = await processAudio(pathMedia, companyId);
+        const convertedAudio = await convertAudioToOgg(pathMedia);
         options = {
-          audio: fs.readFileSync(convert),
+          audio: convertedAudio,
           mimetype: "audio/ogg; codecs=opus",
           ptt: true
         };
@@ -219,20 +140,19 @@ const SendWhatsAppMedia = async ({
       };
     }
 
-    const jidServer = ticket.isGroup
-      ? "g.us"
-      : ticket.contact.isLid
-        ? "lid"
-        : "s.whatsapp.net";
-
     const sentMessage = await wbot.sendMessage(
-      `${ticket.contact.number}@${jidServer}`,
+      contactJid(ticket.contact, ticket.isGroup),
       {
         ...options
       }
     );
 
-    await ticket.update({ lastMessage: bodyMessage });
+    // Mídia sem legenda: mostra o nome do arquivo na lista de atendimentos.
+    await ticket.update({
+      lastMessage: bodyMessage?.trim() ? bodyMessage : media.originalname
+    });
+
+    await PersistSentMessage(wbot, sentMessage, ticket, true);
 
     return sentMessage;
   } catch (err) {

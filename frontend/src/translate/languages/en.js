@@ -381,6 +381,15 @@ const messages = {
 				ERR_WAPP_DOWNLOAD_MEDIA:
 					"Could not download media from WhatsApp. Check connections page.",
 				ERR_INVALID_CREDENTIALS: "Authentication error. Please try again.",
+				ERR_META_24H_WINDOW_CLOSED: "24h window closed: the customer has not written in over 24h. Send an approved template.",
+				ERR_META_ACTION_NOT_SUPPORTED: "The official WhatsApp API does not allow editing or deleting sent messages.",
+				ERR_META_CONTENT_NOT_SUPPORTED: "This content type is not supported by the official WhatsApp API.",
+				ERR_META_CLOUD_CREDENTIALS_MISSING: "Official API connection is missing Phone Number ID or token.",
+				ERR_META_TEMPLATE_REQUIRED: "Choose a template and language.",
+				ERR_META_TEMPLATE_ONLY_OFFICIAL_API: "Templates can only be sent through official API connections.",
+				ERR_META_TEMPLATE_NOT_APPROVED: "This template has not been approved by Meta yet.",
+				ERR_META_CAMPAIGN_TEMPLATE_REQUIRED: "Campaigns on the official API need an approved template.",
+				ERR_META_CAMPAIGN_CONFIRMATION_NOT_SUPPORTED: "Campaign confirmation is not available on the official API.",
 				ERR_SENDING_WAPP_MSG:
 					"Error sending WhatsApp message. Check connections page.",
 				ERR_DELETE_WAPP_MSG: "Couldn't delete message from WhatsApp.",
@@ -392,6 +401,7 @@ const messages = {
 				ERR_USER_CREATION_DISABLED:
 					"User creation was disabled by administrator.",
 				ERR_NO_PERMISSION: "You don't have permission to access this resource.",
+				ERR_WHATSAPP_NOT_ALLOWED: "You can only send messages from the numbers of your queues.",
 				ERR_DUPLICATED_CONTACT: "A contact with this number already exists.",
 				ERR_NO_SETTING_FOUND: "No setting found with this ID.",
 				ERR_NO_CONTACT_FOUND: "No contact found with this ID.",

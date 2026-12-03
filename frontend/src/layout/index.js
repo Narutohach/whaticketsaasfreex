@@ -41,6 +41,9 @@ import DarkMode from "../components/DarkMode";
 import { i18n } from "../translate/i18n";
 import toastError from "../errors/toastError";
 import AnnouncementsPopover from "../components/AnnouncementsPopover";
+import SoftphoneDialer from "../components/SoftphoneDialer";
+import PabxCallPopup from "../components/PabxCallPopup";
+import { isDesktopApp } from "../utils/desktop";
 
 //import logo from "../assets/logo.png";
 import { SocketContext } from "../context/Socket/SocketContext";
@@ -53,6 +56,7 @@ import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import HactoLogo from "../components/Logo";
 import CommandPalette from "../components/CommandPalette";
+import ConnectionHealthBanner from "../components/ConnectionHealthBanner";
 
 const drawerWidth = 240;
 
@@ -626,6 +630,9 @@ const LoggedInLayout = ({ children, themeToggle }) => {
                 </Tooltip>
               )}
 
+              {user.id && isDesktopApp() && <SoftphoneDialer />}
+              {user.id && <PabxCallPopup />}
+
               <Tooltip title="Avisos do sistema" arrow>
                 <div>
                   <AnnouncementsPopover />
@@ -733,7 +740,7 @@ const LoggedInLayout = ({ children, themeToggle }) => {
                     {user?.name}
                   </Typography>
                   <Typography variant="caption" sx={{ color: "#10b981", fontWeight: 600 }}>
-                    {user?.profile === "admin" ? "Administrador" : "Usuário"}
+                    {user?.profile === "admin" ? "Administrador" : user?.profile === "supervisor" ? "Supervisor" : "Usuário"}
                   </Typography>
                 </Box>
                 <Divider sx={{ my: 0.5, borderColor: theme.palette.mode === "light" ? "rgba(0, 0, 0, 0.06)" : "rgba(255, 255, 255, 0.06)" }} />
@@ -810,6 +817,7 @@ const LoggedInLayout = ({ children, themeToggle }) => {
       </AppBar>
       <main className={classes.content}>
         <div className={classes.appBarSpacer} />
+        <ConnectionHealthBanner />
         <CommandPalette />
         {children ? children : null}
       </main>

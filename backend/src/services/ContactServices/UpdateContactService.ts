@@ -31,7 +31,7 @@ const UpdateContactService = async ({
 
   const contact = await Contact.findOne({
     where: { id: contactId },
-    attributes: ["id", "name", "number", "email", "companyId", "profilePicUrl", "active"],
+    attributes: ["id", "name", "number", "email", "companyId", "profilePicUrl", "active", "isLid", "lid"],
     include: ["extraInfo"]
   });
 
@@ -61,7 +61,21 @@ const UpdateContactService = async ({
     );
   }
 
+  // Contato por LID salvo antes da coluna `lid` tinha o LID em `number`.
+  // Ao trocar o número à mão pelo telefone, o LID antigo tem que ser
+  // preservado: as respostas continuam saindo por <lid>@lid (ContactJid).
+  const lidUpdate: { lid?: string } = {};
+  if (
+    contact.isLid &&
+    !contact.lid &&
+    number &&
+    number !== contact.number
+  ) {
+    lidUpdate.lid = contact.number;
+  }
+
   await contact.update({
+    ...lidUpdate,
     name,
     number,
     email,
@@ -70,7 +84,7 @@ const UpdateContactService = async ({
   });
 
   await contact.reload({
-    attributes: ["id", "name", "number", "email", "profilePicUrl","active"],
+    attributes: ["id", "name", "number", "email", "profilePicUrl", "active", "isLid", "lid"],
     include: ["extraInfo"]
   });
 

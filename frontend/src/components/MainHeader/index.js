@@ -6,9 +6,10 @@ const useStyles = makeStyles(theme => ({
 	contactsHeader: {
 		display: "flex",
 		alignItems: "center",
-		padding: "0px 6px 6px 6px",
+		justifyContent: "space-between",
+		padding: "4px 4px 16px 4px",
 		flexWrap: "wrap",
-		rowGap: theme.spacing(1),
+		gap: theme.spacing(1.5),
 	},
 }));
 

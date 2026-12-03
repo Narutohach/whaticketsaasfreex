@@ -23,6 +23,7 @@ import { ContactNotes } from "../ContactNotes";
 
 import { generateColor } from "../../helpers/colorGenerator";
 import { getInitials } from "../../helpers/getInitials";
+import { formatPhone, formatContactNumber } from "../../utils/formatPhone";
 
 const drawerWidth = 320;
 
@@ -153,7 +154,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact, ticket, loading }) =>
 								subheader={
 									<>
 										<Typography style={{fontSize: 12}}>
-											<Link href={`tel:${contact.number}`}>{contact.number}</Link>
+											<Link href={`tel:${contact.number}`}>{formatContactNumber(contact)}</Link>
 										</Typography>
 										<Typography style={{fontSize: 12}}>
 											<Link href={`mailto:${contact.email}`}>{contact.email}</Link>

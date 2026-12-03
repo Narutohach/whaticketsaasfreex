@@ -1,6 +1,7 @@
 import express from "express";
 import isAuth from "../middleware/isAuth";
 import isActiveCompany from "../middleware/isActiveCompany";
+import isAdmin from "../middleware/isAdmin";
 
 import * as TicketController from "../controllers/TicketController";
 
@@ -31,6 +32,8 @@ ticketRoutes.delete(
   "/tickets/:ticketId",
   isAuth,
   isActiveCompany,
+  // Na tela só admin vê "Excluir"; a API agora segue a mesma regra.
+  isAdmin,
   TicketController.remove
 );
 
@@ -38,6 +41,7 @@ ticketRoutes.post(
   "/tickets/closeAll",
   isAuth,
   isActiveCompany,
+  isAdmin,
   TicketController.closeAll
 );
 

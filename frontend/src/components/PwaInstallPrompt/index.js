@@ -112,7 +112,9 @@ const PwaInstallPrompt = () => {
       anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
       sx={{
         bottom: { xs: 16, sm: 28 },
-        zIndex: 9999,
+        // Abaixo das janelas do sistema (modais do MUI = 1300): antes ficava
+        // por cima do visualizador de anexos e de outros diálogos.
+        zIndex: 1200,
         maxWidth: 460,
         width: "92%",
         margin: "0 auto",

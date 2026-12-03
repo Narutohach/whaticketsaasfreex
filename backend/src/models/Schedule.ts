@@ -14,6 +14,7 @@ import Company from "./Company";
 import Contact from "./Contact";
 import Ticket from "./Ticket";
 import User from "./User";
+import Whatsapp from "./Whatsapp";
 
 @Table
 class Schedule extends Model<Schedule> {
@@ -73,6 +74,14 @@ class Schedule extends Model<Schedule> {
 
   @Column
   mediaName: string;
+
+  // Conexão pela qual o agendamento sai (null = escolher na hora do envio).
+  @ForeignKey(() => Whatsapp)
+  @Column
+  whatsappId: number;
+
+  @BelongsTo(() => Whatsapp)
+  whatsapp: Whatsapp;
 }
 
 export default Schedule;

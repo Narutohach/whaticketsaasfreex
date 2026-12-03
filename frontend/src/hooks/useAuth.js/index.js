@@ -5,7 +5,7 @@ import { has, isArray } from "lodash";
 import { toast } from "react-toastify";
 
 import { i18n } from "../../translate/i18n";
-import api from "../../services/api";
+import api, { storeSession } from "../../services/api";
 import toastError from "../../errors/toastError";
 import { SocketContext } from "../../context/Socket/SocketContext";
 import moment from "moment";
@@ -25,6 +25,11 @@ const useAuth = () => {
         try {
           const { data } = await api.post("/auth/refresh_token");
           api.defaults.headers.Authorization = `Bearer ${data.token}`;
+          // Regrava a identificação usada pelo tempo real (socket). Antes só o
+          // login gravava companyId/userId; se fossem apagados (ex.: reconexão
+          // do socket com token vencido), o F5 não os recuperava e o painel
+          // passava a escutar "company-null-…": nada atualizava sem recarregar.
+          storeSession(data);
           setIsAuth(true);
           setUser(data.user);
         } catch (err) {

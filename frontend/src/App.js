@@ -71,8 +71,8 @@ const App = () => {
             },
             palette: {
                 mode,
-                primary: { main: "#10b981", light: "#34d399", dark: "#059669" },
-                secondary: { main: "#1677ff", light: "#38bdf8", dark: "#0284c7" },
+                primary: { main: "#10b981", light: "#34d399", dark: "#059669", contrastText: "#ffffff" },
+                secondary: { main: "#1677ff", light: "#38bdf8", dark: "#0284c7", contrastText: "#ffffff" },
 				sair: { main: mode === "light" ? "#ef4444" : "#f87171" },
 				vcard: { main: mode === "light" ? "#10b981" : "#34d399" },
                 textPrimary: mode === "light" ? "#0f172a" : "#f8fafc",
@@ -113,6 +113,23 @@ const App = () => {
                 borderRadius: 12,
             },
             components: {
+                MuiCssBaseline: {
+                    styleOverrides: {
+                        html: {
+                            colorScheme: mode,
+                        },
+                        body: {
+                            colorScheme: mode,
+                        },
+                        "input[type='date'], input[type='datetime-local'], input[type='time']": {
+                            colorScheme: mode,
+                        },
+                        "input::-webkit-calendar-picker-indicator": {
+                            cursor: "pointer",
+                            filter: mode === "dark" ? "invert(0.85) sepia(0.3) saturate(3) hue-rotate(110deg)" : "none",
+                        },
+                    },
+                },
                 MuiPaper: {
                     styleOverrides: {
                       rounded: {
@@ -134,6 +151,7 @@ const App = () => {
                         letterSpacing: "0.2px",
                       },
                       containedPrimary: {
+                        color: "#ffffff",
                         background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
                         boxShadow: "0 4px 12px rgba(16, 185, 129, 0.25)",
                         "&:hover": {
@@ -141,6 +159,43 @@ const App = () => {
                             boxShadow: "0 6px 16px rgba(16, 185, 129, 0.35)",
                         },
                       },
+                    },
+                },
+                MuiTableHead: {
+                    styleOverrides: {
+                        root: {
+                            backgroundColor: mode === "dark" ? "rgba(30, 41, 59, 0.55)" : "#f8fafc",
+                            "& .MuiTableCell-head": {
+                                color: mode === "dark" ? "#94a3b8" : "#64748b",
+                                fontWeight: 700,
+                                fontSize: "0.75rem",
+                                textTransform: "uppercase",
+                                letterSpacing: "0.04em",
+                                paddingTop: 12,
+                                paddingBottom: 12,
+                                borderBottom: `1px solid ${mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "#e2e8f0"}`,
+                            },
+                        },
+                    },
+                },
+                MuiTableRow: {
+                    styleOverrides: {
+                        root: {
+                            transition: "background-color 0.15s ease",
+                            "&.MuiTableRow-hover:hover, &:hover": {
+                                backgroundColor: mode === "dark" ? "rgba(255, 255, 255, 0.025)" : "rgba(15, 23, 42, 0.02)",
+                            },
+                        },
+                    },
+                },
+                MuiTableCell: {
+                    styleOverrides: {
+                        root: {
+                            borderBottom: `1px solid ${mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "#f1f5f9"}`,
+                            fontSize: "0.85rem",
+                            paddingTop: 10,
+                            paddingBottom: 10,
+                        },
                     },
                 },
                 MuiDialog: {
@@ -156,6 +211,17 @@ const App = () => {
                       root: {
                         borderRadius: 8,
                         fontWeight: 600,
+                      },
+                    },
+                },
+                MuiOutlinedInput: {
+                    styleOverrides: {
+                      root: {
+                        borderRadius: 10,
+                        "& input[type='search']": {
+                          paddingTop: 8.5,
+                          paddingBottom: 8.5,
+                        },
                       },
                     },
                 },

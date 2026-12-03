@@ -36,24 +36,54 @@ const useStyles = makeStyles((theme) => ({
     padding: theme.spacing(2),
     height: `calc(100% - 48px)`,
     overflowY: "hidden",
-    border: "1px solid rgba(0, 0, 0, 0.12)",
+    backgroundColor: "transparent",
+    border: "none",
   },
   gridContainer: {
     flex: 1,
     height: "100%",
-    border: "1px solid rgba(0, 0, 0, 0.12)",
-    backgroundColor: theme.palette.dark,
+    borderRadius: 16,
+    overflow: "hidden",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(15, 23, 42, 0.08)"}`,
+    backgroundColor: theme.palette.mode === "dark" ? "#0f172a" : "#ffffff",
   },
   gridItem: {
     height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    borderRight: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(15, 23, 42, 0.08)"}`,
+  },
+  gridItemMessages: {
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
   },
   gridItemTab: {
     height: "92%",
     width: "100%",
   },
   btnContainer: {
-    textAlign: "right",
-    padding: 10,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "14px 16px",
+    borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}`,
+  },
+  sidebarTitle: {
+    fontWeight: 700,
+    fontSize: "1rem",
+    color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
+  },
+  emptyChatPlaceholder: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    height: "100%",
+    color: theme.palette.mode === "dark" ? "#64748b" : "#94a3b8",
+    gap: 8,
+    padding: 24,
+    textAlign: "center",
   },
 }));
 
@@ -343,7 +373,9 @@ function Chat() {
           }}>
           
             <div className={classes.btnContainer}>
+              <span className={classes.sidebarTitle}>Chat Interno</span>
               <Button
+                size="small"
                 onClick={() => {
                   setDialogType("new");
                   setShowDialog(true);
@@ -351,10 +383,10 @@ function Chat() {
                 color="primary"
                 variant="contained"
               >
-                Nova
+                + Nova
               </Button>
             </div>
-          
+
           <ChatList
             chats={chats}
             pageInfo={chatsPageInfo}
@@ -368,11 +400,11 @@ function Chat() {
           />
         </Grid>
         <Grid
-          className={classes.gridItem}
+          className={classes.gridItemMessages}
           size={{
             md: 9
           }}>
-          {isObject(currentChat) && has(currentChat, "id") && (
+          {isObject(currentChat) && has(currentChat, "id") ? (
             <ChatMessages
               chat={currentChat}
               scrollToBottomRef={scrollToBottomRef}
@@ -382,6 +414,12 @@ function Chat() {
               handleSendMessage={sendMessage}
               handleLoadMore={loadMoreMessages}
             />
+          ) : (
+            <div className={classes.emptyChatPlaceholder}>
+              <span style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                Selecione uma conversa ao lado ou crie uma nova
+              </span>
+            </div>
           )}
         </Grid>
       </Grid>

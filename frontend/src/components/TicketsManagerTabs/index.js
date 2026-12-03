@@ -52,7 +52,8 @@ const useStyles = makeStyles((theme) => ({
 
   tabsHeader: {
     flex: 'none',
-    backgroundColor: theme.palette.background.default,
+    backgroundColor: theme.palette.mode === "dark" ? "#0b1120" : "#f8fafc",
+    borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.08)"}`,
   },
 
   settingsIcon: {
@@ -64,36 +65,42 @@ const useStyles = makeStyles((theme) => ({
   tab: {
     minWidth: 60,
     width: 60,
+    minHeight: 46,
   },
 
   ticketOptionsBox: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     backgroundColor: theme.palette.background.paper,
-    padding: theme.spacing(1),
+    padding: "10px 12px",
+    borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}`,
   },
 
   serachInputWrapper: {
     flex: 1,
-    backgroundColor: theme.palette.background.default,
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "#f1f5f9",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.08)"}`,
     display: 'flex',
-    borderRadius: 40,
-    padding: 4,
+    alignItems: 'center',
+    borderRadius: 10,
+    padding: "4px 10px",
+    height: 36,
     marginRight: theme.spacing(1),
   },
 
   searchIcon: {
     color: theme.palette.primary.main,
-    marginLeft: 6,
-    marginRight: 6,
+    marginRight: 8,
+    fontSize: 18,
     alignSelf: 'center',
   },
 
   searchInput: {
     flex: 1,
     border: 'none',
-    borderRadius: 25,
+    fontSize: '0.85rem',
     outline: 'none',
   },
 
@@ -237,7 +244,7 @@ const TicketsManagerTabs = () => {
       if (settingIndex[0]?.value === 'enabled') {
         setClosed(true);
       } else {
-        if (user.profile === 'admin') {
+        if (user.profile === 'admin' || user.profile === 'supervisor') {
           setClosed(true);
         } else {
           setClosed(false);
@@ -261,7 +268,7 @@ const TicketsManagerTabs = () => {
       if (settingIndex[0]?.value === 'enabled') {
         setGroup(true);
       } else {
-        if (user.profile === 'admin') {
+        if (user.profile === 'admin' || user.profile === 'supervisor') {
           setGroup(true);
         } else {
           setGroup(false);
@@ -661,7 +668,7 @@ const TicketsManagerTabs = () => {
       </TabPanel>
       <TabPanel value={tab} name='search' className={classes.ticketsWrapper}>
         <TagsFilter onFiltered={handleSelectedTags} />
-        {(profile === 'admin') && (
+        {(profile === 'admin' || profile === 'supervisor') && (
           <UsersFilter onFiltered={handleSelectedUsers} />
         )}
         <TicketsList

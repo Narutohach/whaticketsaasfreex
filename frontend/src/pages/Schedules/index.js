@@ -25,8 +25,13 @@ import "react-big-calendar/lib/css/react-big-calendar.css";
 import SearchIcon from "@mui/icons-material/Search";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import EditIcon from "@mui/icons-material/Edit";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 
 import "./Schedules.css"; // Importe o arquivo CSS
+
+moment.locale("pt-br");
 
 // Defina a função getUrlParam antes de usá-la
 function getUrlParam(paramName) {
@@ -35,10 +40,11 @@ function getUrlParam(paramName) {
 }
 
 const eventTitleStyle = {
-  fontSize: "14px", // Defina um tamanho de fonte menor
-  overflow: "hidden", // Oculte qualquer conteúdo excedente
-  whiteSpace: "nowrap", // Evite a quebra de linha do texto
-  textOverflow: "ellipsis", // Exiba "..." se o texto for muito longo
+  fontSize: "0.8rem",
+  fontWeight: 600,
+  overflow: "hidden",
+  whiteSpace: "nowrap",
+  textOverflow: "ellipsis",
 };
 
 const localizer = momentLocalizer(moment);
@@ -63,20 +69,70 @@ var defaultMessages = {
   }
 };
 
+const calendarFormats = {
+  timeGutterFormat: (date) =>
+    date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+  dayHeaderFormat: (date) =>
+    date.toLocaleDateString("pt-BR", {
+      weekday: "long",
+      day: "2-digit",
+      month: "long",
+    }),
+  dayRangeHeaderFormat: ({ start, end }) =>
+    `${start.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+    })} — ${end.toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    })}`,
+  monthHeaderFormat: (date) =>
+    date.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }),
+  weekdayFormat: (date) =>
+    date.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""),
+  agendaDateFormat: (date) =>
+    date.toLocaleDateString("pt-BR", {
+      weekday: "short",
+      day: "2-digit",
+      month: "2-digit",
+    }),
+  agendaTimeFormat: (date) =>
+    date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+  agendaTimeRangeFormat: ({ start }) =>
+    start.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+  eventTimeRangeFormat: () => "",
+};
+
 const reducer = (state, action) => {
   if (action.type === "LOAD_SCHEDULES") {
-    return [...state, ...action.payload];
+    const schedules = action.payload || [];
+    const nextState = [...state];
+    const newSchedules = [];
+
+    schedules.forEach((schedule) => {
+      const idx = nextState.findIndex((s) => s.id === schedule.id);
+      if (idx !== -1) {
+        nextState[idx] = schedule;
+      } else {
+        newSchedules.push(schedule);
+      }
+    });
+
+    return [...nextState, ...newSchedules];
   }
 
   if (action.type === "UPDATE_SCHEDULES") {
     const schedule = action.payload;
-    const scheduleIndex = state.findIndex((s) => s.id === schedule.id);
+    if (!schedule) return state;
+    const nextState = [...state];
+    const scheduleIndex = nextState.findIndex((s) => s.id === schedule.id);
 
     if (scheduleIndex !== -1) {
-      state[scheduleIndex] = schedule;
-      return [...state];
+      nextState[scheduleIndex] = schedule;
+      return nextState;
     } else {
-      return [schedule, ...state];
+      return [schedule, ...nextState];
     }
   }
 
@@ -95,25 +151,181 @@ const reducer = (state, action) => {
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
     flex: 1,
-    padding: theme.spacing(1),
-    overflowY: "scroll",
+    padding: theme.spacing(2.5),
+    borderRadius: 16,
+    overflowY: "auto",
+    backgroundColor: theme.palette.mode === "dark" ? "#0f172a" : "#ffffff",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(15, 23, 42, 0.08)"}`,
     ...theme.scrollbarStyles,
   },
   calendarWrapper: {
+    "& .rbc-calendar": {
+      fontFamily: "Inter, sans-serif",
+    },
+    "& .rbc-toolbar": {
+      marginBottom: 20,
+      flexWrap: "wrap",
+      gap: 12,
+    },
+    "& .rbc-toolbar-label": {
+      fontSize: "1.1rem",
+      fontWeight: 700,
+      textTransform: "capitalize",
+      color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
+    },
+    "& .rbc-btn-group": {
+      display: "inline-flex",
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "#f1f5f9",
+      padding: 4,
+      borderRadius: 10,
+      border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(15, 23, 42, 0.06)"}`,
+      "& > button": {
+        border: "none !important",
+        borderRadius: "7px !important",
+        padding: "6px 14px",
+        fontSize: "0.82rem",
+        fontWeight: 600,
+        color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+        backgroundColor: "transparent",
+        transition: "all 0.15s ease",
+        margin: "0 1px",
+        "&:hover": {
+          color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
+          backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.05)",
+        },
+        "&.rbc-active": {
+          backgroundColor: "#10b981 !important",
+          color: "#ffffff !important",
+          boxShadow: "0 2px 8px rgba(16, 185, 129, 0.35) !important",
+        },
+      },
+    },
+    "& .rbc-month-view, & .rbc-time-view, & .rbc-agenda-view": {
+      borderRadius: 12,
+      overflow: "hidden",
+      border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#e2e8f0"} !important`,
+      backgroundColor: theme.palette.mode === "dark" ? "#0b1120" : "#ffffff",
+    },
+    "& .rbc-header": {
+      padding: "10px 8px",
+      fontSize: "0.75rem",
+      fontWeight: 700,
+      textTransform: "uppercase",
+      letterSpacing: "0.04em",
+      color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(30, 41, 59, 0.5)" : "#f8fafc",
+      borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#e2e8f0"} !important`,
+      "& + .rbc-header": {
+        borderLeft: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "#e2e8f0"} !important`,
+      },
+    },
+    "& .rbc-month-row + .rbc-month-row": {
+      borderTop: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "#e2e8f0"} !important`,
+    },
+    "& .rbc-day-bg + .rbc-day-bg": {
+      borderLeft: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "#e2e8f0"} !important`,
+    },
     "& .rbc-off-range-bg": {
-      backgroundColor: theme.mode === "light" ? "#e6e6e6" : "#0b1220",
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(8, 12, 20, 0.65)" : "#f8fafc",
     },
     "& .rbc-today": {
-      backgroundColor: theme.mode === "light" ? "#eaf6ff" : "#1e293b",
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.07)" : "rgba(16, 185, 129, 0.06)",
+    },
+    "& .rbc-date-cell": {
+      padding: "6px 10px",
+      fontSize: "0.82rem",
+      fontWeight: 600,
+      color: theme.palette.mode === "dark" ? "#cbd5e1" : "#334155",
+      "&.rbc-now": {
+        color: "#10b981",
+        fontWeight: 800,
+      },
     },
     "& .rbc-off-range": {
-      color: theme.mode === "light" ? "rgba(0, 0, 0, 0.38)" : "rgba(255, 255, 255, 0.38)",
+      color: theme.palette.mode === "dark" ? "rgba(148, 163, 184, 0.3)" : "rgba(100, 116, 139, 0.38)",
     },
-    "& .rbc-header, & .rbc-month-view, & .rbc-day-bg, & .rbc-time-view, & .rbc-agenda-view table.rbc-agenda-table": {
-      borderColor: theme.palette.bordabox,
+    /* Estilos das abas Dia e Semana (Time View) */
+    "& .rbc-time-header": {
+      borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#e2e8f0"} !important`,
     },
-    "& .rbc-toolbar button": {
-      color: theme.palette.text.primary,
+    "& .rbc-time-header.rbc-overflowing": {
+      borderRight: "none !important",
+    },
+    "& .rbc-time-header-content": {
+      borderLeft: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "#e2e8f0"} !important`,
+    },
+    "& .rbc-allday-cell": {
+      display: "none",
+    },
+    "& .rbc-time-content": {
+      borderTop: "none !important",
+      ...theme.scrollbarStyles,
+      "& > * + * > *": {
+        borderLeft: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "#e2e8f0"} !important`,
+      },
+    },
+    "& .rbc-timeslot-group": {
+      minHeight: "54px !important",
+      borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "#f1f5f9"} !important`,
+    },
+    "& .rbc-day-slot .rbc-time-slot": {
+      borderTop: `1px dashed ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.02)" : "rgba(15, 23, 42, 0.03)"} !important`,
+    },
+    "& .rbc-time-gutter .rbc-timeslot-group": {
+      borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "#f1f5f9"} !important`,
+    },
+    "& .rbc-label": {
+      fontSize: "0.75rem",
+      fontWeight: 600,
+      color: theme.palette.mode === "dark" ? "#64748b" : "#94a3b8",
+      padding: "0 10px",
+    },
+    "& .rbc-current-time-indicator": {
+      backgroundColor: "#10b981",
+      height: "2px",
+    },
+    "& .rbc-event": {
+      borderRadius: "8px !important",
+      padding: "4px 8px !important",
+      fontSize: "0.78rem",
+      fontWeight: 600,
+      minHeight: 28,
+      display: "flex",
+      alignItems: "center",
+      boxShadow: "0 2px 6px rgba(0, 0, 0, 0.15)",
+    },
+    "& .rbc-day-slot .rbc-event": {
+      minHeight: "34px !important",
+      display: "flex !important",
+      flexDirection: "row !important",
+      alignItems: "center !important",
+    },
+    "& .rbc-event-label": {
+      display: "none !important",
+    },
+    "& .rbc-event-content": {
+      width: "100%",
+      display: "flex",
+      alignItems: "center",
+    },
+    /* Aba Agenda */
+    "& .rbc-agenda-view table.rbc-agenda-table": {
+      border: "none !important",
+      "& thead > tr > th": {
+        borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "#e2e8f0"} !important`,
+        padding: "10px 12px",
+        fontSize: "0.75rem",
+        textTransform: "uppercase",
+        color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+      },
+      "& tbody > tr > td": {
+        borderTop: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "#f1f5f9"} !important`,
+        padding: "10px 12px",
+        fontSize: "0.85rem",
+      },
+      "& tbody > tr > td + td": {
+        borderLeft: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : "#f1f5f9"} !important`,
+      },
     },
   },
 }));
@@ -181,7 +393,7 @@ const Schedules = () => {
     handleOpenScheduleModalFromContactId();
     const socket = socketManager.getSocket(user.companyId);
 
-    socket.on(`company${user.companyId}-schedule`, (data) => {
+    const handleScheduleSocket = (data) => {
       if (data.action === "update" || data.action === "create") {
         dispatch({ type: "UPDATE_SCHEDULES", payload: data.schedule });
       }
@@ -189,7 +401,10 @@ const Schedules = () => {
       if (data.action === "delete") {
         dispatch({ type: "DELETE_SCHEDULE", payload: +data.scheduleId });
       }
-    });
+    };
+
+    socket.on(`company${user.companyId}-schedule`, handleScheduleSocket);
+    socket.on("schedule", handleScheduleSocket);
 
     return () => {
       socket.disconnect();
@@ -282,13 +497,23 @@ const Schedules = () => {
           <TextField
             placeholder={i18n.t("contacts.searchPlaceholder")}
             type="search"
+            size="small"
             value={searchParam}
             onChange={handleSearch}
+            sx={{
+              minWidth: 240,
+              "& .MuiOutlinedInput-root": {
+                borderRadius: "10px",
+                height: 38,
+                backgroundColor: (theme) =>
+                  theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "#ffffff",
+              },
+            }}
             slotProps={{
               input: {
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchIcon style={{ color: "gray" }} />
+                    <SearchIcon style={{ color: "#94a3b8", fontSize: 20 }} />
                   </InputAdornment>
                 ),
               },
@@ -297,43 +522,126 @@ const Schedules = () => {
           <Button
             variant="contained"
             color="primary"
+            sx={{ height: 38, px: 2 }}
             onClick={handleOpenScheduleModal}
           >
             {i18n.t("schedules.buttons.add")}
           </Button>
         </MainHeaderButtonsWrapper>
       </MainHeader>
-      <Paper className={`${classes.mainPaper} ${classes.calendarWrapper}`} variant="outlined" onScroll={handleScroll}>
+      <Paper className={`${classes.mainPaper} ${classes.calendarWrapper}`} elevation={0} onScroll={handleScroll}>
         <Calendar
           messages={defaultMessages}
-          formats={{
-          agendaDateFormat: "DD/MM ddd",
-          weekdayFormat: "dddd"
-      }}
+          formats={calendarFormats}
           localizer={localizer}
-          events={schedules.map((schedule) => ({
-            title: (
-              <div className="event-container">
-                <div style={eventTitleStyle}>{schedule.contact.name}</div>
-                <DeleteOutlineIcon
-                  onClick={() => handleDeleteSchedule(schedule.id)}
-                  className="delete-icon"
-                />
-                <EditIcon
+          scrollToTime={new Date(new Date().setHours(8, 0, 0, 0))}
+          eventPropGetter={(event) => {
+            if (event.isCompleted) {
+              return {
+                style: {
+                  backgroundColor: "rgba(16, 185, 129, 0.22)",
+                  border: "1px solid rgba(16, 185, 129, 0.55)",
+                  color: "#ecfdf5",
+                },
+              };
+            }
+            if (event.isError) {
+              return {
+                style: {
+                  backgroundColor: "rgba(239, 68, 68, 0.2)",
+                  border: "1px solid rgba(239, 68, 68, 0.45)",
+                  color: "#fecaca",
+                },
+              };
+            }
+            return {
+              style: {
+                backgroundColor: "rgba(56, 189, 248, 0.16)",
+                border: "1px solid rgba(56, 189, 248, 0.4)",
+                color: "#e0f2fe",
+              },
+            };
+          }}
+          events={schedules.map((schedule) => {
+            const isCompleted =
+              schedule.status === "ENVIADA" || Boolean(schedule.sentAt);
+            const isError = schedule.status === "ERRO";
+            const startDate = new Date(schedule.sendAt);
+            const endDate = moment(schedule.sendAt).add(35, "minutes").toDate();
+            const timeStr = startDate.toLocaleTimeString("pt-BR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+
+            return {
+              isCompleted,
+              isError,
+              resource: schedule,
+              title: (
+                <div
+                  className="event-container"
                   onClick={() => {
                     handleEditSchedule(schedule);
                     setScheduleModalOpen(true);
                   }}
-                  className="edit-icon"
-                />
-              </div>
-            ),
-            start: new Date(schedule.sendAt),
-            end: new Date(schedule.sendAt),
-          }))}
+                >
+                  <div className="event-left">
+                    {isCompleted ? (
+                      <CheckCircleIcon
+                        style={{ fontSize: 15, color: "#34d399", flexShrink: 0 }}
+                      />
+                    ) : isError ? (
+                      <ErrorOutlineIcon
+                        style={{ fontSize: 15, color: "#f87171", flexShrink: 0 }}
+                      />
+                    ) : (
+                      <AccessTimeIcon
+                        style={{ fontSize: 15, color: "#38bdf8", flexShrink: 0 }}
+                      />
+                    )}
+                    <span className="event-time-badge">{timeStr}</span>
+                    <div style={eventTitleStyle}>
+                      {schedule.contact?.name || "Contato"}
+                      {schedule.whatsapp?.name && (
+                        <span style={{ opacity: 0.7, fontWeight: 400 }}>
+                          {" · "}{schedule.whatsapp.name}
+                        </span>
+                      )}
+                    </div>
+                    {isCompleted && (
+                      <span className="event-completed-pill">Cumprido</span>
+                    )}
+                  </div>
+
+                  {!isCompleted && (
+                    <div className="event-actions">
+                      <EditIcon
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEditSchedule(schedule);
+                          setScheduleModalOpen(true);
+                        }}
+                        className="edit-icon"
+                      />
+                      <DeleteOutlineIcon
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeletingSchedule(schedule);
+                          setConfirmModalOpen(true);
+                        }}
+                        className="delete-icon"
+                      />
+                    </div>
+                  )}
+                </div>
+              ),
+              start: startDate,
+              end: endDate,
+            };
+          })}
           startAccessor="start"
           endAccessor="end"
-          style={{ height: 500 }}
+          style={{ height: "calc(100vh - 180px)", minHeight: 520 }}
         />
       </Paper>
     </MainContainer>

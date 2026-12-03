@@ -27,6 +27,7 @@ interface WhatsappData {
   phoneNumberId?: string;
   wabaId?: string;
   apiVersion?: string;
+  metaAppSecret?: string;
   transferQueueId?: number;
   timeToTransfer?: number;  
   promptId?: number;
@@ -34,6 +35,7 @@ interface WhatsappData {
   timeUseBotQueues?: number;
   expiresTicket?: number;
   expiresInactiveMessage?: string;
+  contactsVisibility?: string;
 }
 
 interface QueryParams {
@@ -63,13 +65,15 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     phoneNumberId,
     wabaId,
     apiVersion,
+    metaAppSecret,
     transferQueueId,
     timeToTransfer,
     promptId,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,
-    expiresInactiveMessage
+    expiresInactiveMessage,
+    contactsVisibility
   }: WhatsappData = req.body;
   const { companyId } = req.user;
 
@@ -88,18 +92,20 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     phoneNumberId,
     wabaId,
     apiVersion,
+    metaAppSecret,
     transferQueueId,
     timeToTransfer,	
     promptId,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,
-    expiresInactiveMessage
+    expiresInactiveMessage,
+    contactsVisibility
   });
 
-  if (whatsapp.provider !== "meta_cloud") {
-    StartWhatsAppSession(whatsapp, companyId);
-  }
+  // Para meta_cloud isto não abre Baileys: registra a ponte da Cloud API e
+  // valida token/número na Graph API (ver StartWhatsAppSession).
+  StartWhatsAppSession(whatsapp, companyId);
 
   const io = getIO();
   io.to(`company-${companyId}-mainchannel`).emit(`company-${companyId}-whatsapp`, {

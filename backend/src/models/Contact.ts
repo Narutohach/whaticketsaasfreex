@@ -75,6 +75,16 @@ class Contact extends Model<Contact> {
   @Column
   isLid: boolean
 
+  // LID do WhatsApp (só os dígitos). `number` guarda o telefone real quando
+  // o WhatsApp informa; ver helpers/ContactJid.ts.
+  @AllowNull(true)
+  @Column
+  lid: string
+
+  @Default(false)
+  @Column
+  isFake: boolean
+
   @BelongsTo(() => Company)
   company: Company;
 

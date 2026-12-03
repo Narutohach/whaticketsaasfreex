@@ -35,6 +35,9 @@ contactRoutes.post("/contacts", isAuth, ContactController.store);
 
 contactRoutes.put("/contacts/:contactId", isAuth, ContactController.update);
 
+// Quanto será apagado junto (atendimentos, mensagens, agendamentos) —
+// mostrado no aviso antes de excluir.
+contactRoutes.post("/contacts/delete-impact", isAuth, isAdmin, ContactController.deleteImpact);
 contactRoutes.delete("/contacts", isAuth, isAdmin, ContactController.removeAll);
 
 contactRoutes.delete("/contacts/:contactId", isAuth, isAdmin, ContactController.remove);

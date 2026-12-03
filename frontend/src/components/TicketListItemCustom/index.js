@@ -37,231 +37,296 @@ import { generateColor } from "../../helpers/colorGenerator";
 const useStyles = makeStyles((theme) => ({
   ticket: {
     position: "relative",
-    borderRadius: 10,
-    margin: "3px 6px",
+    display: "flex",
+    alignItems: "flex-start",
+    borderRadius: 12,
+    margin: "6px 8px",
+    padding: "12px 12px 10px 14px !important",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(30, 41, 59, 0.45)" : "#ffffff",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.08)"}`,
     transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
     "&:hover": {
-      backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)",
-      transform: "translateX(2px)",
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(30, 41, 59, 0.8)" : "#f8fafc",
+      borderColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.3)" : "rgba(16, 185, 129, 0.4)",
+      transform: "translateY(-1px)",
+      boxShadow: theme.palette.mode === "dark"
+        ? "0 4px 12px rgba(0, 0, 0, 0.25)"
+        : "0 4px 12px rgba(15, 23, 42, 0.06)",
+    },
+    "&.Mui-selected": {
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.12)" : "rgba(16, 185, 129, 0.08)",
+      borderColor: "#10b981",
+      "&:hover": {
+        backgroundColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.16)" : "rgba(16, 185, 129, 0.12)",
+      },
     },
   },
 
   pendingTicket: {
     cursor: "unset",
   },
-  queueTag: {
-    background: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.15)" : "rgba(16, 185, 129, 0.1)",
-    color: "#10b981",
-    marginRight: 4,
-    padding: "2px 6px",
-    fontWeight: 700,
-    borderRadius: 6,
-    fontSize: "0.75rem",
-    whiteSpace: "nowrap",
-  },
-  noTicketsDiv: {
-    display: "flex",
-    height: "100px",
-    margin: 40,
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  newMessagesCount: {
+
+  ticketQueueColor: {
+    flex: "none",
+    width: "4px",
+    height: "calc(100% - 16px)",
     position: "absolute",
-    alignSelf: "center",
-    marginRight: 8,
-    marginLeft: "auto",
-    top: "10px",
-    left: "20px",
-    borderRadius: 0,
-  },
-  noTicketsText: {
-    textAlign: "center",
-    color: "rgb(104, 121, 146)",
-    fontSize: "14px",
-    lineHeight: "1.4",
-  },
-  connectionTag: {
-    background: "rgba(16, 185, 129, 0.15)",
-    color: "#10b981",
-    marginRight: 4,
-    padding: "2px 6px",
-    fontWeight: 700,
-    borderRadius: 6,
-    fontSize: "0.75rem",
-    whiteSpace: "nowrap",
-  },
-  noTicketsTitle: {
-    textAlign: "center",
-    fontSize: "16px",
-    fontWeight: "600",
-    margin: "0px",
-  },
-
-  contactNameWrapper: {
-    display: "flex",
-    justifyContent: "space-between",
-    marginLeft: "5px",
-    minWidth: 0,
-  },
-
-  lastMessageTime: {
-    justifySelf: "flex-end",
-    textAlign: "right",
-    position: "relative",
-    top: -21,
-    background: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.05)",
-    color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
-    borderRadius: 6,
-    padding: "2px 6px",
-    fontSize: "0.75rem",
-    fontWeight: 500,
-  },
-
-  closedBadge: {
-    alignSelf: "center",
-    justifySelf: "flex-end",
-    marginRight: 32,
-    marginLeft: "auto",
-  },
-
-  contactLastMessage: {
-    paddingRight: "0%",
-    marginLeft: "5px",
-  },
-
-  listItemText: {
-    minWidth: 0,
-    paddingRight: 64,
-  },
-
-
-  badgeStyle: {
-    color: "white",
-    backgroundColor: green[500],
+    top: "8px",
+    left: "4px",
+    borderRadius: "4px",
   },
 
   avatarContainer: {
     display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "center",
-    marginRight: 10,
-    minWidth: 56,
+    marginRight: 12,
+    minWidth: 44,
+    marginTop: 2,
   },
-  actionButtonsWrapper: {
+
+  contentWrapper: {
+    flex: 1,
+    minWidth: 0,
     display: "flex",
     flexDirection: "column",
-    gap: 3,
-    marginTop: 4,
-    width: "100%",
+    gap: 6,
   },
-  ticketActionButtonAccept: {
-    backgroundColor: "#10b981 !important",
-    color: "#ffffff !important",
-    borderRadius: "6px !important",
-    fontSize: "0.65rem !important",
-    fontWeight: "700 !important",
-    padding: "2px 4px !important",
-    minHeight: "18px !important",
-    minWidth: "50px !important",
-    textTransform: "none !important",
-    boxShadow: "0 1px 3px rgba(16, 185, 129, 0.3) !important",
+
+  headerRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    minWidth: 0,
+  },
+
+  nameAndMeta: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+    flex: 1,
+  },
+
+  contactName: {
+    fontWeight: 600,
+    fontSize: "0.9rem",
+    color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+
+  interactionPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    padding: "1px 6px",
+    borderRadius: 6,
+    fontSize: "0.68rem",
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    flexShrink: 0,
+  },
+
+  headerRight: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+
+  spyIcon: {
+    color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+    cursor: "pointer",
+    fontSize: "1.05rem",
+    transition: "color 0.15s ease",
     "&:hover": {
-      backgroundColor: "#059669 !important",
+      color: "#10b981",
+    },
+  },
+
+  lastMessageTime: {
+    color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+    fontSize: "0.72rem",
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+  },
+
+  messageRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    minWidth: 0,
+  },
+
+  contactLastMessage: {
+    fontSize: "0.82rem",
+    color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    flex: 1,
+    minWidth: 0,
+  },
+
+  unreadBadge: {
+    backgroundColor: "#10b981",
+    color: "#ffffff",
+    fontSize: "0.7rem",
+    fontWeight: 700,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    padding: "0 6px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    boxShadow: "0 2px 6px rgba(16, 185, 129, 0.35)",
+    flexShrink: 0,
+  },
+
+  footerRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 2,
+  },
+
+  tagsCluster: {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 4,
+    minWidth: 0,
+    flex: 1,
+  },
+
+  connectionTag: {
+    display: "inline-flex",
+    alignItems: "center",
+    background: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.14)" : "rgba(16, 185, 129, 0.1)",
+    color: theme.palette.mode === "dark" ? "#34d399" : "#059669",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(52, 211, 153, 0.25)" : "rgba(16, 185, 129, 0.2)"}`,
+    padding: "1px 6px",
+    fontWeight: 600,
+    borderRadius: 6,
+    fontSize: "0.66rem",
+    letterSpacing: "0.02em",
+    whiteSpace: "nowrap",
+    lineHeight: 1.4,
+  },
+
+  userTag: {
+    display: "inline-flex",
+    alignItems: "center",
+    background: theme.palette.mode === "dark" ? "rgba(148, 163, 184, 0.14)" : "rgba(15, 23, 42, 0.06)",
+    color: theme.palette.mode === "dark" ? "#cbd5e1" : "#334155",
+    padding: "1px 6px",
+    fontWeight: 600,
+    borderRadius: 6,
+    fontSize: "0.66rem",
+    letterSpacing: "0.02em",
+    whiteSpace: "nowrap",
+    lineHeight: 1.4,
+  },
+
+  queuePill: {
+    display: "inline-flex",
+    alignItems: "center",
+    padding: "1px 6px",
+    fontWeight: 600,
+    borderRadius: 6,
+    fontSize: "0.66rem",
+    letterSpacing: "0.02em",
+    whiteSpace: "nowrap",
+    lineHeight: 1.4,
+    color: "#ffffff",
+  },
+
+  actionButtonsWrapper: {
+    display: "flex",
+    alignItems: "center",
+    gap: 5,
+    marginLeft: "auto",
+  },
+
+  ticketActionButtonAccept: {
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.18) !important" : "rgba(16, 185, 129, 0.12) !important",
+    color: theme.palette.mode === "dark" ? "#34d399 !important" : "#059669 !important",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(52, 211, 153, 0.35)" : "rgba(16, 185, 129, 0.3)"} !important`,
+    borderRadius: "7px !important",
+    fontSize: "0.7rem !important",
+    fontWeight: "600 !important",
+    padding: "2px 8px !important",
+    minHeight: "22px !important",
+    minWidth: "auto !important",
+    textTransform: "none !important",
+    boxShadow: "none !important",
+    "&:hover": {
+      backgroundColor: "#10b981 !important",
+      color: "#ffffff !important",
     },
   },
   ticketActionButtonClose: {
-    backgroundColor: "#ef4444 !important",
-    color: "#ffffff !important",
-    borderRadius: "6px !important",
-    fontSize: "0.65rem !important",
-    fontWeight: "700 !important",
-    padding: "2px 4px !important",
-    minHeight: "18px !important",
-    minWidth: "50px !important",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(239, 68, 68, 0.15) !important" : "rgba(239, 68, 68, 0.1) !important",
+    color: theme.palette.mode === "dark" ? "#f87171 !important" : "#dc2626 !important",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(248, 113, 113, 0.3)" : "rgba(239, 68, 68, 0.25)"} !important`,
+    borderRadius: "7px !important",
+    fontSize: "0.7rem !important",
+    fontWeight: "600 !important",
+    padding: "2px 8px !important",
+    minHeight: "22px !important",
+    minWidth: "auto !important",
     textTransform: "none !important",
-    boxShadow: "0 1px 3px rgba(239, 68, 68, 0.3) !important",
+    boxShadow: "none !important",
     "&:hover": {
-      backgroundColor: "#dc2626 !important",
+      backgroundColor: "#ef4444 !important",
+      color: "#ffffff !important",
     },
   },
   ticketActionButtonTransfer: {
-    backgroundColor: "#1677ff !important",
-    color: "#ffffff !important",
-    borderRadius: "6px !important",
-    fontSize: "0.65rem !important",
-    fontWeight: "700 !important",
-    padding: "2px 4px !important",
-    minHeight: "18px !important",
-    minWidth: "50px !important",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(56, 189, 248, 0.14) !important" : "rgba(22, 119, 255, 0.08) !important",
+    color: theme.palette.mode === "dark" ? "#38bdf8 !important" : "#0284c7 !important",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(56, 189, 248, 0.3)" : "rgba(22, 119, 255, 0.25)"} !important`,
+    borderRadius: "7px !important",
+    fontSize: "0.7rem !important",
+    fontWeight: "600 !important",
+    padding: "2px 8px !important",
+    minHeight: "22px !important",
+    minWidth: "auto !important",
     textTransform: "none !important",
-    boxShadow: "0 1px 3px rgba(22, 119, 255, 0.3) !important",
+    boxShadow: "none !important",
     "&:hover": {
       backgroundColor: "#0284c7 !important",
+      color: "#ffffff !important",
     },
   },
   ticketActionButtonReopen: {
-    backgroundColor: "#f59e0b !important",
-    color: "#ffffff !important",
-    borderRadius: "6px !important",
-    fontSize: "0.65rem !important",
-    fontWeight: "700 !important",
-    padding: "2px 4px !important",
-    minHeight: "18px !important",
-    minWidth: "50px !important",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(245, 158, 11, 0.16) !important" : "rgba(245, 158, 11, 0.1) !important",
+    color: theme.palette.mode === "dark" ? "#fbbf24 !important" : "#d97706 !important",
+    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(251, 191, 36, 0.3)" : "rgba(245, 158, 11, 0.25)"} !important`,
+    borderRadius: "7px !important",
+    fontSize: "0.7rem !important",
+    fontWeight: "600 !important",
+    padding: "2px 8px !important",
+    minHeight: "22px !important",
+    minWidth: "auto !important",
     textTransform: "none !important",
-    boxShadow: "0 1px 3px rgba(245, 158, 11, 0.3) !important",
+    boxShadow: "none !important",
     "&:hover": {
-      backgroundColor: "#d97706 !important",
+      backgroundColor: "#f59e0b !important",
+      color: "#ffffff !important",
     },
   },
 
-
-  ticketQueueColor: {
-    flex: "none",
-    width: "8px",
-    height: "100%",
-    position: "absolute",
-    top: "0%",
-    left: "0%",
+  presence: {
+    color: "#10b981",
+    fontWeight: 600,
   },
-
-  ticketInfo: {
-    position: "relative",
-    top: -13
-  },
-  secondaryContentSecond: {
-    display: 'flex',
-    // marginTop: 5,
-    //marginLeft: "5px",
-    alignItems: "flex-start",
-    flexWrap: "wrap",
-    flexDirection: "row",
-    alignContent: "flex-start",
-  },
-  ticketInfo1: {
-    position: "relative",
-    top: 13,
-    right: 0
-  },
-  Radiusdot: {
-    "& .MuiBadge-badge": {
-      borderRadius: 2,
-      position: "inherit",
-      height: 16,
-      margin: 2,
-      padding: 3
-    },
-    "& .MuiBadge-anchorOriginTopRightRectangle": {
-      transform: "scale(1) translate(0%, -40%)",
-    },
-  },
-    presence: {
-    color: theme?.mode === 'light' ? "blue" : "lightgreen",
-    fontWeight: "bold",
-  }
 }));
   {/*INSERIDO O dentro do const handleChangeTab*/}
   const TicketListItemCustom = ({ ticket }) => {
@@ -327,11 +392,14 @@ const useStyles = makeStyles((theme) => ({
   };
 
   useEffect(() => {
-    const renderLastInteractionLabel = () => {
-      let labelColor = '';
-      let labelText = '';
+    let timeoutId;
 
-      if (!ticket.lastMessage) return '';
+    const renderLastInteractionLabel = () => {
+      let labelColor = "";
+      let labelBg = "";
+      let labelText = "";
+
+      if (!ticket.lastMessage) return { labelText, labelColor, labelBg };
 
       const lastInteractionDate = parseISO(ticket.updatedAt);
       const currentDate = new Date();
@@ -339,44 +407,48 @@ const useStyles = makeStyles((theme) => ({
       const hoursDifference = Math.floor(timeDifference / (1000 * 60 * 60));
       const minutesDifference = Math.floor(timeDifference / (1000 * 60));
 
-
       if (minutesDifference >= 3 && minutesDifference <= 10) {
-        labelText = `(${minutesDifference} m atrás)`;
-        labelColor = 'green';
+        labelText = `${minutesDifference}m`;
+        labelColor = "#10b981";
+        labelBg = "rgba(16, 185, 129, 0.14)";
       } else if (minutesDifference >= 30 && minutesDifference < 60) {
-        labelText = `(${minutesDifference} m atrás)`;
-        labelColor = 'Orange';
-      } else if (minutesDifference > 60  && hoursDifference < 24) {
-        labelText = `(${hoursDifference} h atrás)`;
-        labelColor = 'red';
+        labelText = `${minutesDifference}m`;
+        labelColor = "#f59e0b";
+        labelBg = "rgba(245, 158, 11, 0.15)";
+      } else if (minutesDifference >= 60 && hoursDifference < 24) {
+        labelText = `${hoursDifference}h`;
+        labelColor = "#f87171";
+        labelBg = "rgba(239, 68, 68, 0.14)";
       } else if (hoursDifference >= 24) {
-        labelText = `(${Math.floor(hoursDifference / 24)} dias atrás)`;
-        labelColor = 'red';
+        labelText = `${Math.floor(hoursDifference / 24)}d`;
+        labelColor = "#f87171";
+        labelBg = "rgba(239, 68, 68, 0.14)";
       }
 
-
-      return { labelText, labelColor };
+      return { labelText, labelColor, labelBg };
     };
 
-    // Função para atualizar o estado do componente
     const updateLastInteractionLabel = () => {
-      const { labelText, labelColor } = renderLastInteractionLabel();
+      const { labelText, labelColor, labelBg } = renderLastInteractionLabel();
       setLastInteractionLabel(
-        <Badge
-          className={classes.lastInteractionLabel}
-          style={{ color: labelColor }}
-        >
-          {labelText}
-        </Badge>
+        labelText ? (
+          <span
+            className={classes.interactionPill}
+            style={{ color: labelColor, backgroundColor: labelBg }}
+          >
+            {labelText}
+          </span>
+        ) : null
       );
-      // Agendando a próxima atualização após 30 segundos
-      setTimeout(updateLastInteractionLabel, 30 * 1000);
+      timeoutId = setTimeout(updateLastInteractionLabel, 30 * 1000);
     };
 
-    // Inicializando a primeira atualização
     updateLastInteractionLabel();
 
-  }, [ticket]); // Executando apenas uma vez ao montar o componente
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [ticket, classes.interactionPill]);
 
   const handleReopenTicket = async (id) => {
     setLoading(true);
@@ -461,36 +533,18 @@ const useStyles = makeStyles((theme) => ({
 
 
   const renderTicketInfo = () => {
-    if (ticketUser) {
-
-      return (
-        <>
-          {ticket.chatbot && (
-            <Tooltip title="Chatbot">
-              <AndroidIcon
-                fontSize="small"
-                style={{ color: grey[700], marginRight: 5 }}
-              />
-            </Tooltip>
-          )}
-
-          {/* </span> */}
-        </>
-      );
-    } else {
-      return (
-        <>
-          {ticket.chatbot && (
-            <Tooltip title="Chatbot">
-              <AndroidIcon
-                fontSize="small"
-                style={{ color: grey[700], marginRight: 5 }}
-              />
-            </Tooltip>
-          )}
-        </>
-      );
-    }
+    return (
+      <>
+        {ticket.chatbot && (
+          <Tooltip title="Chatbot">
+            <AndroidIcon
+              fontSize="small"
+              style={{ color: "#10b981", fontSize: "1rem" }}
+            />
+          </Tooltip>
+        )}
+      </>
+    );
   };
 
   const handleOpenTransferModal = () => {
@@ -505,258 +559,214 @@ const useStyles = makeStyles((theme) => ({
 
   return (
     <React.Fragment key={ticket.id}>
-
-    <TransferTicketModalCustom
-    modalOpen={transferTicketModalOpen}
-    onClose={handleCloseTransferTicketModal}
-    ticketid={ticket.id}
-  />
+      <TransferTicketModalCustom
+        modalOpen={transferTicketModalOpen}
+        onClose={handleCloseTransferTicketModal}
+        ticketid={ticket.id}
+      />
 
       <TicketMessagesDialog
         open={openTicketMessageDialog}
-
         handleClose={() => setOpenTicketMessageDialog(false)}
         ticketId={ticket.id}
-      ></TicketMessagesDialog>
-      <ListItemButton dense
-        onClick={(e) => {
+      />
+
+      <ListItemButton
+        dense
+        onClick={() => {
           if (ticket.status === "pending") return;
           handleSelectTicket(ticket);
         }}
-        selected={ticketId && +ticketId === ticket.id}
+        selected={Boolean(ticketId && +ticketId === ticket.id)}
         className={clsx(classes.ticket, {
           [classes.pendingTicket]: ticket.status === "pending",
         })}
       >
-        <Tooltip arrow placement="right" title={ticket.queue?.name?.toUpperCase() || "SEM FILA"} >
-          <span style={{ backgroundColor: ticket.queue?.color || "#7C7C7C" }} className={classes.ticketQueueColor}></span>
+        <Tooltip arrow placement="right" title={ticket.queue?.name?.toUpperCase() || "SEM FILA"}>
+          <span
+            style={{ backgroundColor: ticket.queue?.color || "#64748b" }}
+            className={classes.ticketQueueColor}
+          />
         </Tooltip>
+
         <ListItemAvatar className={classes.avatarContainer}>
           <Avatar
             style={{
-              width: "46px",
-              height: "46px",
+              width: "44px",
+              height: "44px",
               borderRadius: "12px",
+              fontSize: "0.95rem",
+              fontWeight: 700,
               backgroundColor: generateColor(ticket?.contact?.number),
             }}
             src={ticket?.contact?.profilePicUrl}
           >
             {getInitials(ticket?.contact?.name || "")}
           </Avatar>
-
-          {ticket.status === "pending" && (
-            <div className={classes.actionButtonsWrapper}>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonAccept}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleAcepptTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.accept")}
-              </ButtonWithSpinner>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonClose}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleCloseTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.closed")}
-              </ButtonWithSpinner>
-            </div>
-          )}
-
-          {ticket.status === "attending" && (
-            <div className={classes.actionButtonsWrapper}>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonAccept}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleAcepptTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.accept")}
-              </ButtonWithSpinner>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonClose}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleCloseTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.closed")}
-              </ButtonWithSpinner>
-            </div>
-          )}
-
-          {ticket.status !== "closed" && ticket.status !== "pending" && ticket.status !== "attending" && (
-            <div className={classes.actionButtonsWrapper}>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonTransfer}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleOpenTransferModal();
-                }}
-              >
-                {i18n.t("ticketsList.buttons.transfer")}
-              </ButtonWithSpinner>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonClose}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleCloseTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.closed")}
-              </ButtonWithSpinner>
-            </div>
-          )}
-
-          {ticket.status === "closed" && (
-            <div className={classes.actionButtonsWrapper}>
-              <ButtonWithSpinner
-                className={classes.ticketActionButtonReopen}
-                size="small"
-                loading={loading}
-                onClick={e => {
-                  e.stopPropagation();
-                  handleReopenTicket(ticket.id);
-                }}
-              >
-                {i18n.t("ticketsList.buttons.reopen")}
-              </ButtonWithSpinner>
-            </div>
-          )}
         </ListItemAvatar>
-        <ListItemText
-          disableTypography
-          className={classes.listItemText}
 
-          primary={
-            <span className={classes.contactNameWrapper}>
+        <div className={classes.contentWrapper}>
+          {/* Linha 1: Nome, tempo de inatividade, espiar e horário */}
+          <div className={classes.headerRow}>
+            <div className={classes.nameAndMeta}>
+              <span className={classes.contactName}>{ticket.contact.name}</span>
+              {lastInteractionLabel}
+              {renderTicketInfo()}
+            </div>
+
+            <div className={classes.headerRight}>
+              {(profile === "admin" || profile === "supervisor") && (
+                <Tooltip title="Espiar Conversa">
+                  <VisibilityIcon
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenTicketMessageDialog(true);
+                    }}
+                    className={classes.spyIcon}
+                  />
+                </Tooltip>
+              )}
+              {ticket.lastMessage && (
+                <span className={classes.lastMessageTime}>
+                  {isSameDay(parseISO(ticket.updatedAt), new Date())
+                    ? format(parseISO(ticket.updatedAt), "HH:mm")
+                    : format(parseISO(ticket.updatedAt), "dd/MM/yyyy")}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Linha 2: Última mensagem e contador de não lidas */}
+          <div className={classes.messageRow}>
             <Typography
-            noWrap
-            component='span'
-            variant='body2'
-            color='textPrimary'
-          >
-            <strong>{ticket.contact.name} {lastInteractionLabel}</strong>
-        <ListItemSecondaryAction>
-          <Box className={classes.ticketInfo1}>{renderTicketInfo()}</Box>
-        </ListItemSecondaryAction>
-                {profile === "admin" && (
-                  <Tooltip title="Espiar Conversa">
-                    <VisibilityIcon
-                      onClick={() => setOpenTicketMessageDialog(true)}
-                      fontSize="small"
-                      style={{
-                        color: blue[700],
-                        cursor: "pointer",
-                        marginLeft: 10,
-                        verticalAlign: "middle"
-                      }}
-                    />
-                  </Tooltip>
-                )}
-              </Typography>
-        </span>
+              className={classes.contactLastMessage}
+              noWrap
+              component="div"
+              variant="body2"
+            >
+              {["composing", "recording"].includes(ticket?.presence) ? (
+                <span className={classes.presence}>
+                  {presenceMessage[ticket.presence]}
+                </span>
+              ) : (
+                <>
+                  {ticket.lastMessage?.includes("data:image/png;base64") ? (
+                    <MarkdownWrapper>Localização</MarkdownWrapper>
+                  ) : (
+                    <MarkdownWrapper>{ticket.lastMessage}</MarkdownWrapper>
+                  )}
+                </>
+              )}
+            </Typography>
 
-          }
-          secondary={
-            <span className={classes.contactNameWrapper}>
+            {ticket.unreadMessages > 0 && (
+              <span className={classes.unreadBadge}>
+                {ticket.unreadMessages}
+              </span>
+            )}
+          </div>
 
-              <Typography
-                className={classes.contactLastMessage}
-                noWrap
-                component="span"
-                variant="body2"
-                color="textSecondary"
+          {/* Linha 3: Badges/Tags à esquerda e Ações à direita */}
+          <div className={classes.footerRow}>
+            <div className={classes.tagsCluster}>
+              {ticket?.whatsapp?.name && (
+                <span className={classes.connectionTag}>
+                  {ticket?.whatsapp?.name?.toUpperCase()}
+                </span>
+              )}
+              {ticketUser && (
+                <span className={classes.userTag}>{ticketUser}</span>
+              )}
+              <span
+                style={{
+                  backgroundColor: ticket.queue?.color || "#475569",
+                }}
+                className={classes.queuePill}
               >
-                {["composing", "recording"].includes(ticket?.presence) ? (
-                  <span className={classes.presence}>
-                    {presenceMessage[ticket.presence]}
-                  </span>
-                ) : (
+                {ticket.queue?.name?.toUpperCase() || "SEM FILA"}
+              </span>
+              {tag?.map((tagItem) => (
+                <ContactTag
+                  tag={tagItem}
+                  key={`ticket-contact-tag-${ticket.id}-${tagItem.id}`}
+                />
+              ))}
+            </div>
+
+            <div className={classes.actionButtonsWrapper}>
+              {(ticket.status === "pending" || ticket.status === "attending") && (
+                <>
+                  <ButtonWithSpinner
+                    className={classes.ticketActionButtonAccept}
+                    size="small"
+                    loading={loading}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleAcepptTicket(ticket.id);
+                    }}
+                  >
+                    {i18n.t("ticketsList.buttons.accept")}
+                  </ButtonWithSpinner>
+                  <ButtonWithSpinner
+                    className={classes.ticketActionButtonClose}
+                    size="small"
+                    loading={loading}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseTicket(ticket.id);
+                    }}
+                  >
+                    {i18n.t("ticketsList.buttons.closed")}
+                  </ButtonWithSpinner>
+                </>
+              )}
+
+              {ticket.status !== "closed" &&
+                ticket.status !== "pending" &&
+                ticket.status !== "attending" && (
                   <>
-                    {ticket.lastMessage.includes('data:image/png;base64') ? <MarkdownWrapper> Localização</MarkdownWrapper> : <MarkdownWrapper>{ticket.lastMessage}</MarkdownWrapper>}
+                    <ButtonWithSpinner
+                      className={classes.ticketActionButtonTransfer}
+                      size="small"
+                      loading={loading}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenTransferModal();
+                      }}
+                    >
+                      {i18n.t("ticketsList.buttons.transfer")}
+                    </ButtonWithSpinner>
+                    <ButtonWithSpinner
+                      className={classes.ticketActionButtonClose}
+                      size="small"
+                      loading={loading}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseTicket(ticket.id);
+                      }}
+                    >
+                      {i18n.t("ticketsList.buttons.closed")}
+                    </ButtonWithSpinner>
                   </>
                 )}
 
-                <span style={{ marginTop: 4, }} className={classes.secondaryContentSecond} >
-                  {ticket?.whatsapp?.name ? <Badge className={classes.connectionTag}>{ticket?.whatsapp?.name?.toUpperCase()}</Badge> : <br></br>}
-                  {ticketUser ? <Badge style={{ backgroundColor: "#000000" }} className={classes.connectionTag}>{ticketUser}</Badge> : <br></br>}				  
-                  <Badge style={{ backgroundColor: ticket.queue?.color || "#7c7c7c", color: "#ffffff" }} className={classes.connectionTag}>{ticket.queue?.name?.toUpperCase() || "SEM FILA"}</Badge>
-                </span>
-
-                {/* <span style={{ marginTop: 2, fontSize: 5 }} className={classes.secondaryContentSecond} >
-                  {ticket?.whatsapp?.name ? <Badge className={classes.connectionTag}>{ticket?.whatsapp?.name?.toUpperCase()}</Badge> : <br></br>}
-                </span> */}
-
-                {/*<span style={{ marginTop: 4, fontSize: 5 }} className={classes.secondaryContentSecond} >
-                  {ticketUser ? <Chip size="small" icon={<FaceIcon />} label={ticketUser} variant="outlined" /> : <br></br>}
-                </span>*/}
-
-                <span style={{ paddingTop: "2px" }} className={classes.secondaryContentSecond} >
-                  {tag?.map((tag) => {
-                    return (
-                      <ContactTag tag={tag} key={`ticket-contact-tag-${ticket.id}-${tag.id}`} />
-                    );
-                  })}
-                </span>
-
-              </Typography>
-
-              <Badge
-                className={classes.newMessagesCount}
-                badgeContent={ticket.unreadMessages}
-                classes={{
-                  badge: classes.badgeStyle,
-                }}
-              />
-            </span>
-          }
-
-        />
-        <ListItemSecondaryAction>
-          {ticket.lastMessage && (
-            <>
-
-              <Typography
-                className={classes.lastMessageTime}
-                component="span"
-                variant="body2"
-                color="textSecondary"
-              >
-
-                {isSameDay(parseISO(ticket.updatedAt), new Date()) ? (
-                  <>{format(parseISO(ticket.updatedAt), "HH:mm")}</>
-                ) : (
-                  <>{format(parseISO(ticket.updatedAt), "dd/MM/yyyy")}</>
-                )}
-              </Typography>
-
-              <br />
-
-            </>
-          )}
-
-        </ListItemSecondaryAction>
+              {ticket.status === "closed" && (
+                <ButtonWithSpinner
+                  className={classes.ticketActionButtonReopen}
+                  size="small"
+                  loading={loading}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleReopenTicket(ticket.id);
+                  }}
+                >
+                  {i18n.t("ticketsList.buttons.reopen")}
+                </ButtonWithSpinner>
+              )}
+            </div>
+          </div>
+        </div>
       </ListItemButton>
-
-      <Divider variant="inset" component="li" />
     </React.Fragment>
   );
 };

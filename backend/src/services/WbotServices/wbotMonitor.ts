@@ -14,6 +14,7 @@ import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import { logger } from "../../utils/logger";
 import createOrUpdateBaileysService from "../BaileysServices/CreateOrUpdateBaileysService";
+import ImportWhatsAppHistoryService from "../ImportServices/ImportWhatsAppHistoryService";
 import CreateMessageService from "../MessageServices/CreateMessageService";
 import { debounce } from "../../helpers/Debounce";
 
@@ -116,6 +117,30 @@ const wbotMonitor = async (
         whatsappId: whatsapp.id,
         contacts
       });
+    });
+
+    // A agenda do celular chega principalmente na sincronização inicial
+    // (logo após ler o QR Code), neste evento — que não era ouvido, então
+    // "Importar contatos" nunca tinha o que importar.
+    wbot.ev.on("messaging-history.set", async ({ contacts, chats, messages }: any) => {
+      if (contacts?.length) {
+        await createOrUpdateBaileysService({
+          whatsappId: whatsapp.id,
+          contacts
+        });
+      }
+      // Conversas que já estavam no celular entram no sistema como histórico
+      // (atendimentos fechados, sem bot/boas-vindas). Ver ImportWhatsAppHistoryService.
+      if (messages?.length) {
+        await ImportWhatsAppHistoryService({
+          wbot,
+          whatsappId: whatsapp.id,
+          companyId,
+          messages,
+          chats,
+          contacts
+        });
+      }
     });
   } catch (err) {
     Sentry.captureException(err);

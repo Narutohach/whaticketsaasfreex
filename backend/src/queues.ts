@@ -16,11 +16,12 @@ import {
   secondsUntilNextMidnight
 } from "./helpers/CampaignDailyLimit";
 import { applyJitter, getBaseIntervalSeconds } from "./helpers/CampaignInterval";
+import { applyCampaignSafety } from "./helpers/CampaignSafety";
+import { resolveSpintax } from "./helpers/Spintax";
 import {
   getConnectionAgeDays,
   getEffectiveDailyLimit
 } from "./helpers/CampaignWarmup";
-import GetDefaultWhatsApp from "./helpers/GetDefaultWhatsApp";
 import GetWhatsappWbot from "./helpers/GetWhatsappWbot";
 import formatBody from "./helpers/Mustache";
 import { MessageData, SendMessage } from "./helpers/SendMessage";
@@ -31,6 +32,7 @@ import CampaignSetting from "./models/CampaignSetting";
 import CampaignShipping from "./models/CampaignShipping";
 import Company from "./models/Company";
 import Contact from "./models/Contact";
+import Ticket from "./models/Ticket";
 import ContactList from "./models/ContactList";
 import ContactListItem from "./models/ContactListItem";
 import Plan from "./models/Plan";
@@ -39,8 +41,17 @@ import User from "./models/User";
 import Whatsapp from "./models/Whatsapp";
 import ShowFileService from "./services/FileServices/ShowService";
 import { getMessageOptions } from "./services/WbotServices/SendWhatsAppMedia";
+import { contactJid } from "./helpers/ContactJid";
+import { resolveScheduleWhatsapp } from "./services/ScheduleServices/ResolveScheduleWhatsapp";
 import { ClosedAllOpenTickets } from "./services/WbotServices/wbotClosedTickets";
 import { logger } from "./utils/logger";
+import { isMetaProvider } from "./services/Channels/MetaSocketAdapter";
+import {
+  buildCampaignTemplateContent,
+  decodeShippingTemplateParams,
+  encodeShippingTemplateParams,
+  parseTemplateVariables
+} from "./services/CampaignService/MetaCampaignTemplate";
 
 
 const nodemailer = require('nodemailer');
@@ -163,7 +174,7 @@ async function handleSendMessage(job) {
                   {
                     model: Contact,
                     as: "contact",
-                    attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid"],
+                    attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid", "lid"],
                     include: ["extraInfo"]
                   }
                 ]
@@ -230,80 +241,182 @@ async function handleCloseTicketsAutomatic() {
   job.start()
 }
 
-async function handleVerifySchedules(job) {
+let isVerifyingSchedules = false;
+
+async function handleVerifySchedules(job?: any) {
+  if (isVerifyingSchedules) return;
+  isVerifyingSchedules = true;
   try {
+    const now = new Date();
+    const stuckThreshold = moment().subtract(2, "minutes").toDate();
+
     const { count, rows: schedules } = await Schedule.findAndCountAll({
       where: {
-        status: "PENDENTE",
         sentAt: null,
-        sendAt: {
-          [Op.gte]: moment().format("YYYY-MM-DD HH:mm:ss"),
-          [Op.lte]: moment().add("30", "seconds").format("YYYY-MM-DD HH:mm:ss")
-        }
+        [Op.or]: [
+          {
+            status: "PENDENTE",
+            sendAt: {
+              [Op.lte]: now
+            }
+          },
+          {
+            status: "AGENDADA",
+            sendAt: {
+              [Op.lte]: stuckThreshold
+            }
+          }
+        ]
       },
-      include: [{ model: Contact, as: "contact" }]
+      include: [
+        { model: Contact, as: "contact" },
+        { model: User, as: "user", attributes: ["id", "name"] }
+      ]
     });
+
     if (count > 0) {
-      schedules.map(async schedule => {
+      for (const schedule of schedules) {
         await schedule.update({
           status: "AGENDADA"
         });
-        sendScheduledMessages.add(
-          "SendMessage",
-          { schedule },
-          { delay: 40000 }
-        );
-        logger.info(`Disparo agendado para: ${schedule.contact.name}`);
-      });
+        logger.info(`Disparo agendado iniciado para: ${schedule.contact?.name}`);
+        await handleSendScheduledMessage({ data: { schedule } });
+      }
     }
   } catch (e: any) {
     Sentry.captureException(e);
     logger.error("SendScheduledMessage -> Verify: error", e.message);
-    throw e;
+  } finally {
+    isVerifyingSchedules = false;
   }
 }
 
-async function handleSendScheduledMessage(job) {
+async function handleSendScheduledMessage(job: any) {
   const {
     data: { schedule }
   } = job;
   let scheduleRecord: Schedule | null = null;
 
   try {
-    scheduleRecord = await Schedule.findByPk(schedule.id);
+    scheduleRecord = await Schedule.findByPk(schedule.id, {
+      include: [
+        { model: Contact, as: "contact" },
+        { model: User, as: "user", attributes: ["id", "name"] }
+      ]
+    });
   } catch (e) {
     Sentry.captureException(e);
     logger.info(`Erro ao tentar consultar agendamento: ${schedule.id}`);
   }
 
+  if (!scheduleRecord || scheduleRecord.status === "ENVIADA" || scheduleRecord.sentAt != null) {
+    return;
+  }
+
   try {
-    const whatsapp = await GetDefaultWhatsApp(schedule.companyId);
+    // Antes usava GetDefaultWhatsApp: com a conexão de simulação como padrão,
+    // o agendamento era "enviado" para dentro do sistema e nunca chegava.
+    const whatsapp = await resolveScheduleWhatsapp(scheduleRecord);
 
     let filePath = null;
-    if (schedule.mediaPath) {
-      filePath = path.resolve("public", `company${schedule.companyId}`, schedule.mediaPath);
+    if (scheduleRecord.mediaPath) {
+      filePath = path.resolve(
+        "public",
+        `company${scheduleRecord.companyId}`,
+        scheduleRecord.mediaPath
+      );
+      if (!require("fs").existsSync(filePath)) {
+        const fallbackPath = path.resolve("public", scheduleRecord.mediaPath);
+        if (require("fs").existsSync(fallbackPath)) {
+          filePath = fallbackPath;
+        }
+      }
     }
 
-    await SendMessage(whatsapp, {
-      number: schedule.contact.number,
-      body: formatBody(schedule.body, schedule.contact),
-      mediaPath: filePath
+    const contact = scheduleRecord.contact || schedule.contact;
+
+    const sentScheduled = await SendMessage(whatsapp, {
+      number: contact.number,
+      // Contato por LID: <lid>@s.whatsapp.net não existe e a mensagem some
+      // sem erro (ficava "Cumprido" sem chegar). Ver helpers/ContactJid.ts.
+      jid: contactJid(contact),
+      body: formatBody(scheduleRecord.body, contact),
+      mediaPath: filePath,
+      fileName: scheduleRecord.mediaName
     });
 
-    await scheduleRecord?.update({
+    await scheduleRecord.update({
       sentAt: moment().toDate(),
       status: "ENVIADA"
     });
 
-    logger.info(`Mensagem agendada enviada para: ${schedule.contact.name}`);
-    sendScheduledMessages.clean(15000, "completed");
+    // A mensagem sai com a marca de mensagem automática (‎), cujo eco o
+    // listener ignora — quem envia é que grava. Sem isto o cliente recebia,
+    // mas a mensagem não aparecia na conversa do atendimento.
+    try {
+      const openTicket = await Ticket.findOne({
+        where: {
+          contactId: contact.id,
+          companyId: scheduleRecord.companyId,
+          whatsappId: whatsapp.id,
+          status: { [Op.in]: ["open", "pending"] }
+        },
+        include: [{ model: Contact, as: "contact" }],
+        order: [["updatedAt", "DESC"]]
+      });
+      if (sentScheduled && openTicket) {
+        const { verifyMessage } = await import(
+          "./services/WbotServices/wbotMessageListener"
+        );
+        await verifyMessage(sentScheduled, openTicket, openTicket.contact);
+      }
+    } catch (err: any) {
+      logger.warn(
+        `Agendamento ${scheduleRecord.id}: enviado, mas não gravado na conversa: ${err?.message}`
+      );
+    }
+
+    await scheduleRecord.reload({
+      include: [
+        { model: Contact, as: "contact", attributes: ["id", "name", "number"] },
+        { model: User, as: "user", attributes: ["id", "name"] }
+      ]
+    });
+
+    const io = getIO();
+    io.to(`company-${scheduleRecord.companyId}-mainchannel`).emit("schedule", {
+      action: "update",
+      schedule: scheduleRecord
+    });
+    io.to(`company-${scheduleRecord.companyId}-mainchannel`).emit(
+      `company${scheduleRecord.companyId}-schedule`,
+      {
+        action: "update",
+        schedule: scheduleRecord
+      }
+    );
+
+    logger.info(`Mensagem agendada enviada para: ${contact?.name}`);
   } catch (e: any) {
     Sentry.captureException(e);
     await scheduleRecord?.update({
       status: "ERRO"
     });
-    logger.error("SendScheduledMessage -> SendMessage: error", e.message);
-    throw e;
+    const io = getIO();
+    io.to(`company-${scheduleRecord.companyId}-mainchannel`).emit("schedule", {
+      action: "update",
+      schedule: scheduleRecord
+    });
+    io.to(`company-${scheduleRecord.companyId}-mainchannel`).emit(
+      `company${scheduleRecord.companyId}-schedule`,
+      {
+        action: "update",
+        schedule: scheduleRecord
+      }
+    );
+    logger.error(
+      `SendScheduledMessage -> SendMessage: error (agendamento ${scheduleRecord?.id}): ${e?.message}`
+    );
   }
 }
 
@@ -365,7 +478,7 @@ async function getCampaign(id) {
       {
         model: Whatsapp,
         as: "whatsapp",
-        attributes: ["id", "name", "createdAt"]
+        attributes: ["id", "name", "createdAt", "provider"]
       },
       {
         model: CampaignShipping,
@@ -537,7 +650,9 @@ function getCampaignValidConfirmationMessages(campaign) {
 }
 
 function getProcessedMessage(msg: string, variables: any[], contact: any) {
-  let finalMessage = msg;
+  // Variação de texto ({Olá|Oi|Bom dia}) sorteada por contato, antes das
+  // variáveis — grupos sem "|" ({nome}, {email}...) não são afetados.
+  let finalMessage = resolveSpintax(msg);
 
   if (finalMessage.includes("{nome}")) {
     finalMessage = finalMessage.replace(/{nome}/g, contact.name);
@@ -641,7 +756,16 @@ async function handleProcessCampaign(job) {
         }));
 
         // const baseDelay = job.data.delay || 0;
-        const { longerIntervalAfter, greaterInterval, messageInterval, maxMessagesPerDay, warmupEnabled } = settings;
+        const { longerIntervalAfter, warmupEnabled } = settings;
+        // WhatsApp Web (Baileys): piso de intervalo, mais variação aleatória e
+        // limite diário padrão, mesmo que a configuração esteja agressiva.
+        const pacing = applyCampaignSafety(campaign.whatsapp?.provider, settings);
+        const { greaterInterval, messageInterval, maxMessagesPerDay, jitterRatio } = pacing;
+        if (pacing.adjustments.length > 0) {
+          logger.info(
+            `Campanha ${campaign.id}: proteções de WhatsApp Web aplicadas — ${pacing.adjustments.join("; ")}.`
+          );
+        }
 
         const connectionAgeDays = warmupEnabled
           ? getConnectionAgeDays(campaign.whatsapp.createdAt)
@@ -670,7 +794,7 @@ async function handleProcessCampaign(job) {
             messageInterval,
             greaterInterval
           );
-          baseDelay = addSeconds(baseDelay, applyJitter(intervalSeconds));
+          baseDelay = addSeconds(baseDelay, applyJitter(intervalSeconds, jitterRatio));
 
           const dayOffset = getDayOffsetForContact(i, alreadySentToday, effectiveMaxPerDay);
           if (dayOffset > previousDayOffset) {
@@ -724,7 +848,14 @@ async function handlePrepareContact(job) {
     campaignShipping.campaignId = campaignId;
 
     const messages = getCampaignValidMessages(campaign);
-    if (messages.length) {
+    if (campaign.templateName && isMetaProvider(campaign.whatsapp?.provider)) {
+      // API oficial: a mensagem enviada é o template; aqui só resolvemos as
+      // variáveis dele para este contato ({nome}, {numero}, variáveis da campanha).
+      const params = parseTemplateVariables(campaign.templateVariables).map(v =>
+        getProcessedMessage(v, variables, contact)
+      );
+      campaignShipping.message = encodeShippingTemplateParams(params);
+    } else if (messages.length) {
       const radomIndex = ultima_msg;
       ultima_msg++;
       if (ultima_msg >= messages.length) {
@@ -834,7 +965,26 @@ async function handleDispatchCampaign(job) {
 
     const chatId = `${campaignShipping.number}@s.whatsapp.net`;
 
-    if (campaign.confirmation && campaignShipping.confirmation === null) {
+    if (isMetaProvider(campaign.whatsapp.provider)) {
+      // API oficial: só template inicia conversa. Mídia/arquivos extras
+      // seriam recusados fora da janela de 24h, então não são enviados.
+      if (!campaign.templateName) {
+        throw new Error(`Campanha ${campaignId} em conexão Meta sem template configurado`);
+      }
+      const whatsapp = await Whatsapp.findByPk(campaign.whatsappId);
+      const content = await buildCampaignTemplateContent(
+        campaign,
+        whatsapp,
+        decodeShippingTemplateParams(campaignShipping.message)
+      );
+      await wbot.sendMessage(chatId, content);
+      if (campaign.mediaPath || !isNil(campaign.fileListId)) {
+        logger.warn(
+          `Campanha ${campaignId}: mídia/lista de arquivos ignorada na API oficial (só template inicia conversa)`
+        );
+      }
+      await campaignShipping.update({ deliveredAt: moment() });
+    } else if (campaign.confirmation && campaignShipping.confirmation === null) {
       await wbot.sendMessage(chatId, {
         text: campaignShipping.confirmationMessage
       });
@@ -1065,12 +1215,14 @@ async function handleInvoiceCreate() {
 
 
 
-handleCloseTicketsAutomatic()
-
-handleInvoiceCreate()
-
 export async function startQueueProcess() {
   logger.info("Iniciando processamento de filas");
+
+  // Antes estes dois crons começavam na simples importação deste arquivo —
+  // inclusive nos testes, onde o de 1 em 1 minuto consultava o banco depois de
+  // fechado e derrubava suítes aleatoriamente. Agora só com o servidor no ar.
+  handleCloseTicketsAutomatic();
+  handleInvoiceCreate();
 
   messageQueue.process("SendMessage", handleSendMessage);
 
@@ -1091,6 +1243,11 @@ export async function startQueueProcess() {
   //queueMonitor.process("VerifyQueueStatus", handleVerifyQueue);
 
 
+
+  const scheduleCron = new CronJob("*/5 * * * * *", () => {
+    handleVerifySchedules();
+  });
+  scheduleCron.start();
 
   scheduleMonitor.add(
     "Verify",

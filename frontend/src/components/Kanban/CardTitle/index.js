@@ -1,39 +1,51 @@
 import { Avatar } from '@mui/material';
 import { makeStyles } from "../../../styles/makeStyles";
 import React from 'react';
+import { getInitials } from "../../../helpers/getInitials";
+import { generateColor } from "../../../helpers/colorGenerator";
+import { formatPhone, formatContactNumber } from "../../../utils/formatPhone";
 
 const useStyles = makeStyles(theme => ({
     container: {
         position: "relative",
         display: "flex",
-        gap: "8px",
-        alignItems: "center", 
-        width: "100%"
+        gap: "12px",
+        alignItems: "center",
+        width: "100%",
+        minWidth: 0,
+    },
+    avatar: {
+        width: 42,
+        height: 42,
+        borderRadius: 11,
+        fontSize: "0.9rem",
+        fontWeight: 700,
+        flexShrink: 0,
     },
     titleAndSubtitleContainer: {
-        maxWidth: "150px",
         display: "flex",
-        flexShrink: 1,
+        flex: 1,
+        minWidth: 0,
         flexDirection: "column",
-    },
-    subtitle: {
-        fontSize: "12px",
-        fontWeight: "normal",
-        color: "#4d4d4d",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-        overflow: "hidden"
+        gap: "2px",
     },
     title: {
+        fontSize: "0.9rem",
+        fontWeight: 600,
+        color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
         textOverflow: "ellipsis",
         whiteSpace: "nowrap",
-        overflow: "hidden"
+        overflow: "hidden",
     },
-    deleteButton: {
-        position: "absolute",
-        right: "0px"
-    }
-  }));
+    subtitle: {
+        fontSize: "0.78rem",
+        fontWeight: 500,
+        color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+    },
+}));
 
 const CardTitle = ({ticket, userProfile}) => {
     const classes = useStyles();
@@ -41,19 +53,21 @@ const CardTitle = ({ticket, userProfile}) => {
     return (
         <div className={classes.container}>
             <Avatar
-                alt={ticket.contact.name} 
+                className={classes.avatar}
+                style={{ backgroundColor: generateColor(ticket?.contact?.number) }}
+                alt={ticket.contact.name}
                 src={ticket.contact.profilePicUrl}
-            />
-        <div className={classes.titlesAndDeleteButtonWrapper}>    
+            >
+                {getInitials(ticket?.contact?.name || "")}
+            </Avatar>
             <div className={classes.titleAndSubtitleContainer}>
                 <span className={classes.title}>
                     {ticket.contact.name}
                 </span>
                 <span className={classes.subtitle}>
-                    {ticket.contact.number}
+                    {formatContactNumber(ticket.contact)}
                 </span>
             </div>
-        </div>
         </div>
     )
 }

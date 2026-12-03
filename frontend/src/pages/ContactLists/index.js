@@ -23,6 +23,7 @@ import DownloadIcon from "@mui/icons-material/GetApp";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
+import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
 
 import api from "../../services/api";
@@ -218,59 +219,34 @@ const ContactLists = () => {
         contactListId={selectedContactList && selectedContactList.id}
       />
       <MainHeader>
-        <Grid style={{ width: "99.6%" }} container>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 8
-            }}>
-            <Title>{i18n.t("contactLists.title")}</Title>
-          </Grid>
-          <Grid
-            size={{
-              xs: 12,
-              sm: 4
-            }}>
-            <Grid spacing={2} container>
-              <Grid
-                size={{
-                  xs: 7,
-                  sm: 6
-                }}>
-                <TextField
-                  fullWidth
-                  placeholder={i18n.t("contacts.searchPlaceholder")}
-                  type="search"
-                  value={searchParam}
-                  onChange={handleSearch}
-                  slotProps={{
-                    input: {
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon style={{ color: "gray" }} />
-                        </InputAdornment>
-                      ),
-                    },
-                  }}
-                />
-              </Grid>
-              <Grid
-                size={{
-                  xs: 5,
-                  sm: 6
-                }}>
-                <Button
-                  fullWidth
-                  variant="contained"
-                  color="primary"
-                  onClick={handleOpenContactListModal}
-                >
-                  {i18n.t("contactLists.buttons.add")}
-                </Button>
-              </Grid>
-            </Grid>
-          </Grid>
-        </Grid>
+        <Title>{i18n.t("contactLists.title")}</Title>
+        <MainHeaderButtonsWrapper>
+          <TextField
+            size="small"
+            placeholder={i18n.t("contacts.searchPlaceholder")}
+            type="search"
+            value={searchParam}
+            onChange={handleSearch}
+            sx={{ minWidth: 240 }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon style={{ color: "#94a3b8", fontSize: 20 }} />
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={handleOpenContactListModal}
+            sx={{ height: 38, px: 2 }}
+          >
+            {i18n.t("contactLists.buttons.add")}
+          </Button>
+        </MainHeaderButtonsWrapper>
       </MainHeader>
       <Paper
         className={classes.mainPaper}

@@ -941,6 +941,15 @@ transferTicketModal: {
       "No se pudo descargar medios de WhatsApp. Comprueba la página de conexiones.",
     ERR_INVALID_CREDENTIALS:
       "Error de autenticación. Por favor, inténtalo de nuevo.",
+    ERR_META_24H_WINDOW_CLOSED: "Ventana de 24h cerrada: el cliente no escribe hace más de 24h. Envía una plantilla aprobada.",
+    ERR_META_ACTION_NOT_SUPPORTED: "La API oficial de WhatsApp no permite editar ni eliminar mensajes enviados.",
+    ERR_META_CONTENT_NOT_SUPPORTED: "Este tipo de contenido no es compatible con la API oficial de WhatsApp.",
+    ERR_META_CLOUD_CREDENTIALS_MISSING: "La conexión de la API oficial no tiene Phone Number ID o token.",
+    ERR_META_TEMPLATE_REQUIRED: "Elige una plantilla y el idioma.",
+    ERR_META_TEMPLATE_ONLY_OFFICIAL_API: "Las plantillas solo se envían por conexiones de la API oficial.",
+    ERR_META_TEMPLATE_NOT_APPROVED: "Esta plantilla aún no fue aprobada por Meta.",
+    ERR_META_CAMPAIGN_TEMPLATE_REQUIRED: "Las campañas en la API oficial necesitan una plantilla aprobada.",
+    ERR_META_CAMPAIGN_CONFIRMATION_NOT_SUPPORTED: "La confirmación de campaña no está disponible en la API oficial.",
     ERR_SENDING_WAPP_MSG:
       "Error al enviar mensaje de WhatsApp. Comprueba la página de conexiones.",
     ERR_DELETE_WAPP_MSG: "No se pudo eliminar el mensaje de WhatsApp.",
@@ -951,6 +960,7 @@ transferTicketModal: {
     ERR_USER_CREATION_DISABLED:
       "La creación de usuarios ha sido deshabilitada por el administrador.",
     ERR_NO_PERMISSION: "No tienes permiso para acceder a este recurso.",
+    ERR_WHATSAPP_NOT_ALLOWED: "Solo puedes enviar mensajes por los números de tus filas.",
     ERR_DUPLICATED_CONTACT: "Ya existe un contacto con este número.",
     ERR_NO_SETTING_FOUND: "No se encontró ninguna configuración con esta ID.",
     ERR_NO_CONTACT_FOUND: "No se encontró ningún contacto con esta ID.",

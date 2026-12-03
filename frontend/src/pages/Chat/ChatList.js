@@ -35,11 +35,15 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: "column",
     position: "relative",
     flex: 1,
-    overflowY: "scroll",
+    overflowY: "auto",
+    padding: "6px 8px",
     ...theme.scrollbarStyles,
   },
   listItem: {
     cursor: "pointer",
+    borderRadius: 10,
+    marginBottom: 4,
+    transition: "all 0.15s ease",
   },
 }));
 
@@ -109,8 +113,8 @@ export default function ChatList({
 
   const getItemStyle = (chat) => {
     return {
-      borderLeft: chat.uuid === id ? "6px solid #002d6e" : null,
-     // backgroundColor: chat.uuid === id ? "#eee" : null,
+      borderLeft: chat.uuid === id ? "4px solid #10b981" : "4px solid transparent",
+      backgroundColor: chat.uuid === id ? "rgba(16, 185, 129, 0.12)" : undefined,
     };
   };
 

@@ -44,6 +44,7 @@ import { Grid } from "@mui/material";
 
 import planilhaExemplo from "../../assets/planilha.xlsx";
 import { SocketContext } from "../../context/Socket/SocketContext";
+import { formatPhone, formatContactNumber } from "../../utils/formatPhone";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_CONTACTS") {
@@ -424,7 +425,7 @@ const ContactListItems = () => {
                     </IconButton>
                   </TableCell>
                   <TableCell>{contact.name}</TableCell>
-                  <TableCell align="center">{contact.number}</TableCell>
+                  <TableCell align="center">{formatPhone(contact.number)}</TableCell>
                   <TableCell align="center">{contact.email}</TableCell>
                   <TableCell align="center">
                     <IconButton

@@ -11,6 +11,7 @@ import {
 
 import logo from '../../../../../assets/topzap-pdf.png';
 import { useSystem } from '../../../../../hooks/useSystem';
+import { formatPhone, formatContactNumber } from "../../../../../utils/formatPhone";
 
 
 const classes = StyleSheet.create({
@@ -123,7 +124,7 @@ const GroupTicketExportReport = ({ tickets, formatDate }) => {
                 {ticket.contact.name}
               </Text>
               <Text style={{ width: '14%', textAlign: 'center' }}>
-                {ticket.contact.number}
+                {formatContactNumber(ticket.contact)}
               </Text>
               <Text style={{ width: '15%', textAlign: 'center' }}>
                 {formatDate(ticket.createdAt)}

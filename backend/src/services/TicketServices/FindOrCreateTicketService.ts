@@ -22,8 +22,10 @@ const FindOrCreateTicketService = async (
 ): Promise<Ticket> => {
   let ticket = await Ticket.findOne({
     where: {
+      // "nps" = aguardando a nota da avaliação: tem que ser reencontrado,
+      // senão a resposta do cliente abriria um atendimento novo.
       status: {
-        [Op.or]: ["open", "pending", "closed"]
+        [Op.or]: ["open", "pending", "closed", "nps"]
       },
       contactId: groupContact ? groupContact.id : contact.id,
       companyId,
@@ -41,9 +43,14 @@ const FindOrCreateTicketService = async (
   }
 
   if (!ticket && groupContact) {
+    // Sempre na MESMA conexão (e empresa): o mesmo contato pode falar com
+    // números diferentes (ex.: TI e RH), e reaproveitar o atendimento de
+    // outra conexão fazia a resposta sair pelo número errado.
     ticket = await Ticket.findOne({
       where: {
-        contactId: groupContact.id
+        contactId: groupContact.id,
+        companyId,
+        whatsappId
       },
       order: [["updatedAt", "DESC"]]
     });
@@ -76,7 +83,12 @@ const FindOrCreateTicketService = async (
         updatedAt: {
           [Op.between]: [+subHours(new Date(), 2), +new Date()]
         },
-        contactId: contact.id
+        contactId: contact.id,
+        // Mesma conexão: ver comentário acima (resposta saía pelo número
+        // de outra conexão, ex.: cliente escreveu no RH e o atendente
+        // respondeu pelo número da TI).
+        companyId,
+        whatsappId
       },
       order: [["updatedAt", "DESC"]]
     });

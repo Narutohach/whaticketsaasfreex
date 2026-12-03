@@ -11,9 +11,11 @@ import { Badge, Collapse, List, Tooltip } from "@mui/material";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import WhatsAppIcon from "@mui/icons-material/WhatsApp";
 import SyncAltIcon from "@mui/icons-material/SyncAlt";
+import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import SearchIcon from '@mui/icons-material/Search';
 import SchemaOutlinedIcon from '@mui/icons-material/SchemaOutlined';
+import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import PeopleAltOutlinedIcon from "@mui/icons-material/PeopleAltOutlined";
 import ContactPhoneOutlinedIcon from "@mui/icons-material/ContactPhoneOutlined";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
@@ -33,6 +35,7 @@ import LocalAtmIcon from '@mui/icons-material/LocalAtm';
 import LogoutIcon from "@mui/icons-material/Logout";
 import { i18n } from "../translate/i18n";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
+import { getConnectionProblem } from "../utils/connectionHealth";
 import { AuthContext } from "../context/Auth/AuthContext";
 import LoyaltyRoundedIcon from '@mui/icons-material/LoyaltyRounded';
 import { Can } from "../components/Can";
@@ -424,7 +427,9 @@ const MainListItems = (props) => {
             whats.status === "PAIRING" ||
             whats.status === "DISCONNECTED" ||
             whats.status === "TIMEOUT" ||
-            whats.status === "OPENING"
+            whats.status === "OPENING" ||
+            // Conectada, mas sem receber mensagens (ver utils/connectionHealth).
+            !!getConnectionProblem(whats)
           );
         });
         if (offlineWhats.length > 0) {
@@ -536,7 +541,7 @@ const MainListItems = (props) => {
 
       <Can
         role={user.profile}
-        perform={"drawer-admin-items:view"}
+        perform={"drawer-manager-items:view"}
         yes={() => (
           <>
             <ListSubheader
@@ -547,12 +552,15 @@ const MainListItems = (props) => {
               {i18n.t("Gerência")}
             </ListSubheader>
 
-            <ListItemLink
-              small
-              to="/"
-              primary="Dashboard"
-              icon={<DashboardOutlinedIcon />}
-            />
+            {/* Dashboard mostra a empresa inteira: só admin. */}
+            {user.profile === "admin" && (
+              <ListItemLink
+                small
+                to="/"
+                primary="Dashboard"
+                icon={<DashboardOutlinedIcon />}
+              />
+            )}
 			
 			<ListItemLink
 				to="/relatorios"
@@ -698,6 +706,11 @@ const MainListItems = (props) => {
               icon={<SchemaOutlinedIcon />}
             />
             <ListItemLink
+              to="/simulador"
+              primary="Simulador"
+              icon={<ScienceOutlinedIcon />}
+            />
+            <ListItemLink
               to="/connections"
               primary={i18n.t("mainDrawer.listItems.connections")}
               icon={
@@ -705,6 +718,11 @@ const MainListItems = (props) => {
                   <SyncAltIcon />
                 </Badge>
               }
+            />
+            <ListItemLink
+              to="/connection-guide"
+              primary="Guia de conexão"
+              icon={<MenuBookOutlinedIcon />}
             />
             <ListItemLink
               to="/files"

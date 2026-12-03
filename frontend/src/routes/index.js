@@ -8,6 +8,7 @@ import TicketResponsiveContainer from "../pages/TicketResponsiveContainer";
 import Signup from "../pages/Signup/";
 import Login from "../pages/Login/";
 import Connections from "../pages/Connections/";
+import ConnectionGuide from "../pages/ConnectionGuide/";
 import SettingsCustom from "../pages/SettingsCustom/";
 import Relatorios from "../pages/Relatórios";
 import Financeiro from "../pages/Financeiro/";
@@ -44,6 +45,7 @@ import ForgetPassword from "../pages/ForgetPassWord/"; // Reset PassWd
 import Portal from "../pages/Portal";
 import Flows from "../pages/Flows";
 import FlowBuilder from "../pages/Flows/Builder";
+import Simulator from "../pages/Simulator";
 
 const Routes = () => {
   const [showCampaigns, setShowCampaigns] = useState(false);
@@ -83,6 +85,12 @@ const Routes = () => {
                 />
                 <Route
                   exact
+                  path="/connection-guide"
+                  component={ConnectionGuide}
+                  isPrivate
+                />
+                <Route
+                  exact
                   path="/quick-messages"
                   component={QuickMessages}
                   isPrivate
@@ -108,6 +116,7 @@ const Routes = () => {
                 <Route exact path="/queue-integration" component={QueueIntegration} isPrivate />
                 <Route exact path="/flows" component={Flows} isPrivate />
                 <Route exact path="/flows/:flowId" component={FlowBuilder} isPrivate />
+                <Route exact path="/simulador" component={Simulator} isPrivate />
 					{/*<Route exact path="/kanban-schedules" component={kanbanSchedules} isPrivate />*/}
                 <Route
                   exact

@@ -96,8 +96,10 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     provider: "baileys",
     phoneNumberId: "",
     wabaId: "",
-    apiVersion: "v20.0",
+    apiVersion: "",
+    metaAppSecret: "",
     expiresInactiveMessage: "",
+    contactsVisibility: "company",
     expiresTicket: 0,
     timeUseBotQueues: 0,
     maxUseBotQueues: 3
@@ -115,7 +117,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
 
       try {
         const { data } = await api.get(`whatsapp/${whatsAppId}?session=0`);
-        setWhatsApp(data);
+        // App Secret nunca volta do servidor: o campo começa vazio (= manter).
+        setWhatsApp({ ...data, metaAppSecret: "" });
 
         const whatsQueueIds = data.queues?.map((queue) => queue.id);
         setSelectedQueueIds(whatsQueueIds);
@@ -159,6 +162,14 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
+    // Campos só de leitura; App Secret vazio = manter o atual.
+    delete whatsappData["hasMetaAppSecret"];
+    delete whatsappData["metaVerifyToken"];
+    if (!whatsappData.metaAppSecret) delete whatsappData["metaAppSecret"];
+    // Token vazio = manter o atual (a tela não recebe o token salvo; antes,
+    // salvar a conexão de novo apagava o token e a API parava).
+    delete whatsappData["hasToken"];
+    if (!whatsappData.token) delete whatsappData["token"];
 
     try {
       if (whatsAppId) {
@@ -255,6 +266,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                         >
                           <MenuItem value="baileys">WhatsApp Web (Baileys / QR Code)</MenuItem>
                           <MenuItem value="meta_cloud">WhatsApp Cloud API (Meta Oficial)</MenuItem>
+                          <MenuItem value="fake">Número de Teste (simulação interna)</MenuItem>
                         </Select>
                       </FormControl>
                     </Grid>
@@ -329,10 +341,48 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                           fullWidth
                         />
                       </Grid>
+                      <Grid
+                        size={{
+                          xs: 12,
+                          sm: 12
+                        }}>
+                        <Field
+                          as={TextField}
+                          label="App Secret do app da Meta (só se o número estiver num app seu)"
+                          name="metaAppSecret"
+                          type="password"
+                          placeholder={values.hasMetaAppSecret ? "•••••••• (configurado — preencha só para trocar)" : "Chave Secreta do Aplicativo"}
+                          helperText="Necessário quando o número está num app criado na SUA conta da Meta: o HactoWhats usa para confirmar que os webhooks vieram da Meta. Conexões feitas pelo botão Conectar com Facebook não precisam."
+                          variant="outlined"
+                          margin="dense"
+                          fullWidth
+                        />
+                      </Grid>
                     </Grid>
-                    <p style={{ fontSize: "12px", color: "#555", marginTop: 8 }}>
-                      <strong>URL do Webhook para configurar na Meta:</strong><br />
-                      <code>{import.meta.env.REACT_APP_BACKEND_URL || "https://sua-api.com"}/webhooks/meta/whatsapp</code>
+                    <div style={{ fontSize: "12px", color: theme.mode === "light" ? "#334155" : "#cbd5e1", marginTop: 8, lineHeight: 1.6 }}>
+                      <strong>Webhook para cadastrar no app da Meta</strong> (Casos de uso → WhatsApp → Configuração):
+                      <br />
+                      URL de callback: <code style={{ userSelect: "all" }}>{import.meta.env.REACT_APP_BACKEND_URL || "https://sua-api.com"}/webhooks/meta/whatsapp</code>
+                      <br />
+                      Verificar token:{" "}
+                      {values.metaVerifyToken ? (
+                        <code style={{ userSelect: "all" }}>{values.metaVerifyToken}</code>
+                      ) : (
+                        <em>gerado ao salvar a conexão — abra de novo para copiar</em>
+                      )}
+                      <br />
+                      Assine o campo <code>messages</code>. Passo a passo completo no menu <strong>Guia de conexão</strong>.
+                    </div>
+                  </div>
+                )}
+
+                {values.provider === "fake" && (
+                  <div style={{ marginTop: 10, padding: 15, border: "1px solid #7c3aed", borderRadius: 8, backgroundColor: theme.mode === "light" ? "#f5f3ff" : "#241b3d" }}>
+                    <h4 style={{ margin: "0 0 10px 0", color: theme.mode === "light" ? "#7c3aed" : "#c4b5fd" }}>🧪 Número de Teste</h4>
+                    <p style={{ fontSize: "13px", margin: 0, color: theme.mode === "light" ? "#4c1d95" : "#ddd6fe" }}>
+                      Conexão simulada: nunca fala com o WhatsApp real, então não corre risco de bloqueio.
+                      Ela aparece conectada imediatamente (sem QR code) e você pode enviar/receber mensagens de teste
+                      pela tela <strong>Simulador</strong>, disparando filas, chatbot e fluxos normalmente.
                     </p>
                   </div>
                 )}
@@ -437,27 +487,71 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                 <div className={classes.sectionTitle}>
                   Filas, Token e Prompt
                 </div>
-                <Grid spacing={2} container>
-                  <Grid
-                    size={{
-                      xs: 12,
-                      sm: 6
-                    }}>
-                    <Field
-                      as={TextField}
-                      label={i18n.t("queueModal.form.token")}
-                      type="token"
-                      fullWidth
-                      name="token"
-                      variant="outlined"
-                      margin="dense"
-                    />
+                {values.provider !== "meta_cloud" && values.provider !== "fake" && (
+                  <Grid spacing={2} container>
+                    <Grid
+                      size={{
+                        xs: 12,
+                        sm: 6
+                      }}>
+                      <Field
+                        as={TextField}
+                        label="Token da API de mensagens"
+                        type="text"
+                        fullWidth
+                        name="token"
+                        variant="outlined"
+                        margin="dense"
+                        placeholder={values.hasToken ? "Configurado — deixe vazio para manter" : "Sem token: API desativada"}
+                        helperText={
+                          values.token
+                            ? "Copie e guarde este token antes de salvar: depois ele não é mostrado de novo."
+                            : values.hasToken
+                              ? "Token configurado. Para trocar, gere um novo."
+                              : "Mínimo de 16 caracteres. Use \"Gerar token\"."
+                        }
+                      />
+                    </Grid>
+                    <Grid
+                      size={{
+                        xs: 12,
+                        sm: 6
+                      }}
+                      style={{ display: "flex", alignItems: "center" }}>
+                      <Button
+                        variant="outlined"
+                        onClick={() => {
+                          const bytes = new Uint8Array(24);
+                          window.crypto.getRandomValues(bytes);
+                          setFieldValue(
+                            "token",
+                            Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+                          );
+                        }}
+                      >
+                        Gerar token
+                      </Button>
+                    </Grid>
                   </Grid>
-                </Grid>
+                )}
                 <QueueSelect
                   selectedQueueIds={selectedQueueIds}
                   onChange={(selectedIds) => handleChangeQueue(selectedIds)}
                 />
+                <FormControl fullWidth margin="dense" variant="outlined">
+                  <InputLabel>Contatos desta conexão visíveis para</InputLabel>
+                  <Select
+                    label="Contatos desta conexão visíveis para"
+                    name="contactsVisibility"
+                    value={values.contactsVisibility || "company"}
+                    onChange={(e) => setFieldValue("contactsVisibility", e.target.value)}
+                  >
+                    <MenuItem value="company">Toda a empresa</MenuItem>
+                    <MenuItem value="queues">
+                      Somente quem atende as filas desta conexão (e administradores)
+                    </MenuItem>
+                  </Select>
+                </FormControl>
                 <FormControl
                   margin="dense"
                   variant="outlined"

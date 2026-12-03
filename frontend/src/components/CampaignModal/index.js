@@ -30,11 +30,28 @@ import {
   Select,
   Tab,
   Tabs,
+  Typography,
 } from "@mui/material";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import toastError from "../../errors/toastError";
 import api from "../../services/api";
 import ConfirmationModal from "../ConfirmationModal";
+import MetaTemplatePicker from "../MetaTemplatePicker";
+import CampaignRiskAlert from "../CampaignRiskAlert";
+import ThemedDateTimePicker from "../ThemedDateTimePicker";
+
+const META_PROVIDERS = ["meta_cloud", "meta"];
+
+const parseTemplateVariables = (value) => {
+  if (Array.isArray(value)) return value;
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+};
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -111,6 +128,9 @@ const CampaignModal = ({
     whatsappId: "",
     contactListId: "",
     tagListId: "Nenhuma",
+    templateName: "",
+    templateLanguage: "",
+    templateVariables: [],
     companyId,
   };
 
@@ -183,6 +203,8 @@ const CampaignModal = ({
           Object.entries(data).forEach(([key, value]) => {
             if (key === "scheduledAt" && value !== "" && value !== null) {
               prevCampaignData[key] = moment(value).format("YYYY-MM-DDTHH:mm");
+            } else if (key === "templateVariables") {
+              prevCampaignData[key] = parseTemplateVariables(value);
             } else {
               prevCampaignData[key] = value === null ? "" : value;
             }
@@ -283,7 +305,7 @@ const CampaignModal = ({
         placeholder={i18n.t("campaigns.dialog.form.messagePlaceholder")}
         multiline={true}
         variant="outlined"
-        helperText="Utilize variáveis como {nome}, {numero}, {email} ou defina variáveis personalziadas."
+        helperText="Variáveis: {nome}, {numero}, {email} ou personalizadas. Para cada contato receber um texto diferente, use opções entre chaves: {Olá|Oi|Bom dia} {nome}, {tudo bem?|como vai?}"
         disabled={!campaignEditable && campaign.status !== "CANCELADA"}
       />
     );
@@ -374,7 +396,10 @@ const CampaignModal = ({
             }, 400);
           }}
         >
-          {({ values, errors, touched, isSubmitting }) => (
+          {({ values, errors, touched, isSubmitting, setFieldValue }) => {
+            const selectedWhatsapp = whatsapps.find((w) => w.id === values.whatsappId);
+            const isMetaCampaign = META_PROVIDERS.includes(selectedWhatsapp?.provider);
+            return (
             <Form>
               <DialogContent dividers>
                 <Grid spacing={2} container>
@@ -535,20 +560,14 @@ const CampaignModal = ({
                       xs: 12,
                       md: 4
                     }}>
-                    <Field
-                      as={TextField}
+                    <ThemedDateTimePicker
                       label={i18n.t("campaigns.dialog.form.scheduledAt")}
-                      name="scheduledAt"
+                      value={values.scheduledAt}
+                      onChange={(val) => setFieldValue("scheduledAt", val)}
                       error={touched.scheduledAt && Boolean(errors.scheduledAt)}
                       helperText={touched.scheduledAt && errors.scheduledAt}
-                      variant="outlined"
                       margin="dense"
-                      type="datetime-local"
-                      slotProps={{
-                        inputLabel: { shrink: true },
-                      }}
                       fullWidth
-                      className={classes.textField}
                       disabled={!campaignEditable}
                     />
                   </Grid>
@@ -582,7 +601,38 @@ const CampaignModal = ({
                       </Field>
                     </FormControl>
                   </Grid>
-                  <Grid size={12}>
+                  {values.contactListId && (
+                    <Grid size={12}>
+                      <CampaignRiskAlert
+                        contactListId={values.contactListId}
+                        whatsappId={values.whatsappId}
+                      />
+                    </Grid>
+                  )}
+                  {isMetaCampaign && (
+                    <Grid size={12}>
+                      <Box style={{ paddingTop: 8 }}>
+                        <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12 }}>
+                          Conexão da API oficial: a campanha envia um template aprovado pela Meta
+                          (texto livre e anexos não são entregues para quem não falou com você nas
+                          últimas 24h). Nas variáveis você pode usar {"{nome}"}, {"{numero}"} e {"{email}"}.
+                        </Typography>
+                        <MetaTemplatePicker
+                          whatsappId={values.whatsappId}
+                          templateName={values.templateName}
+                          language={values.templateLanguage}
+                          variables={parseTemplateVariables(values.templateVariables)}
+                          variableHelper="Ex.: {nome} vira o nome do contato"
+                          onChange={({ templateName, language, variables }) => {
+                            setFieldValue("templateName", templateName);
+                            setFieldValue("templateLanguage", language);
+                            setFieldValue("templateVariables", variables);
+                          }}
+                        />
+                      </Box>
+                    </Grid>
+                  )}
+                  <Grid size={12} style={isMetaCampaign ? { display: "none" } : undefined}>
                     <Tabs
                       value={messageTab}
                       indicatorColor="primary"
@@ -821,7 +871,8 @@ const CampaignModal = ({
                 )}
               </DialogActions>
             </Form>
-          )}
+            );
+          }}
         </Formik>
       </Dialog>
     </div>

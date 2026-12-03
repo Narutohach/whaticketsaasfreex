@@ -1,0 +1,22 @@
+# Contexto da imagem única (Dockerfile da raiz): só entra o que a imagem usa.
+# A imagem vai para o Docker Hub, então nada de .env, uploads de clientes,
+# certificados ou artefatos locais.
+*
+!backend
+!frontend
+!docker
+
+**/node_modules
+**/.env
+**/.env.*
+!frontend/.env.production
+**/*.log
+**/coverage
+
+backend/dist
+backend/certs
+backend/public/company*
+backend/src/__tests__
+
+frontend/build
+frontend/android

@@ -31,7 +31,19 @@ const agentMessageLimiter = createRateLimiter({
   keyPrefix: "messages_write"
 });
 
+// Link novo (assinado) da mídia de uma mensagem: renovar link vencido e
+// abrir o visualizador de anexos.
+messageRoutes.get("/messages/media/:messageId", isAuth, MessageController.mediaLink);
 messageRoutes.get("/messages/:ticketId", isAuth, MessageController.index);
+messageRoutes.get("/messages/:ticketId/meta-window", isAuth, MessageController.metaWindow);
+messageRoutes.post("/messages/:ticketId/read", isAuth, MessageController.markRead);
+messageRoutes.post(
+  "/messages/:ticketId/template",
+  isAuth,
+  isActiveCompany,
+  agentMessageLimiter,
+  MessageController.sendTemplate
+);
 messageRoutes.post(
   "/messages/:ticketId",
   isAuth,

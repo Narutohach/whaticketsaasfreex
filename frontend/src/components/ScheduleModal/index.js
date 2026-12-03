@@ -19,16 +19,18 @@ import { i18n } from "../../translate/i18n";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import { FormControl, Grid, IconButton } from "@mui/material";
+import { FormControl, Grid, IconButton, MenuItem } from "@mui/material";
 import Autocomplete from "@mui/material/Autocomplete";
 import moment from "moment"
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { filterAllowedWhatsapps } from "../../utils/allowedWhatsapps";
 import { isArray, capitalize } from "lodash";
 import DeleteOutline from "@mui/icons-material/DeleteOutlineOutlined";
 import AttachFile from "@mui/icons-material/AttachFile";
 import { head } from "lodash";
 import ConfirmationModal from "../ConfirmationModal";
 import MessageVariablesPicker from "../MessageVariablesPicker";
+import ThemedDateTimePicker from "../ThemedDateTimePicker";
 
 const useStyles = makeStyles(theme => ({
 	root: {
@@ -64,7 +66,9 @@ const ScheduleSchema = Yup.object().shape({
 	body: Yup.string()
 		.min(5, "Mensagem muito curta")
 		.required("Obrigatório"),
-	contactId: Yup.number().required("Obrigatório"),
+	contactId: Yup.number()
+		.typeError("Escolha um contato da lista")
+		.required("Escolha um contato da lista"),
 	sendAt: Yup.string().required("Obrigatório")
 });
 
@@ -76,6 +80,7 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 	const initialState = {
 		body: "",
 		contactId: "",
+		whatsappId: "",
 		sendAt: moment().add(1, 'hour').format('YYYY-MM-DDTHH:mm'),
 		sentAt: ""
 	};
@@ -91,7 +96,16 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 	const [attachment, setAttachment] = useState(null);
 	const attachmentFile = useRef(null);
 	const [confirmationOpen, setConfirmationOpen] = useState(false);
+	const [whatsapps, setWhatsapps] = useState([]);
 	const messageInputRef = useRef();
+
+	// Conexão sugerida para um agendamento novo: a padrão conectada que não
+	// seja a de simulação (a simulação não entrega nada ao cliente).
+	const suggestWhatsappId = (list) => {
+		const real = list.filter((w) => w.provider !== "fake" && w.status === "CONNECTED");
+		const chosen = real.find((w) => w.isDefault) || real[0];
+		return chosen ? chosen.id : "";
+	};
 
 	useEffect(() => {
 		if (contactId && contacts.length) {
@@ -107,6 +121,15 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 		if (open) {
 			try {
 				(async () => {
+					const { data: whatsList } = await api.get("/whatsapp/");
+					// Fora o admin, só os números das filas do usuário.
+					const connections = filterAllowedWhatsapps(Array.isArray(whatsList) ? whatsList : [], user);
+					setWhatsapps(connections);
+					if (!scheduleId) {
+						const suggested = suggestWhatsappId(connections);
+						setSchedule(prevState => ({ ...prevState, whatsappId: prevState.whatsappId || suggested }));
+					}
+
 					const { data: contactList } = await api.get('/contacts/list', { params: { companyId: companyId } });
 					let customList = contactList.map((c) => ({ id: c.id, name: c.name }));
 					if (isArray(customList)) {
@@ -122,7 +145,12 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 
 					const { data } = await api.get(`/schedules/${scheduleId}`);
 					setSchedule(prevState => {
-						return { ...prevState, ...data, sendAt: moment(data.sendAt).format('YYYY-MM-DDTHH:mm') };
+						return {
+							...prevState,
+							...data,
+							whatsappId: data.whatsappId || "",
+							sendAt: moment(data.sendAt).format('YYYY-MM-DDTHH:mm')
+						};
 					});
 					setCurrentContact(data.contact);
 				})()
@@ -146,7 +174,7 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 	};
 
 	const handleSaveSchedule = async values => {
-		const scheduleData = { ...values, userId: user.id };
+		const scheduleData = { ...values, whatsappId: values.whatsappId || null, userId: user.id };
 		try {
 			if (scheduleId) {
 				await api.put(`/schedules/${scheduleId}`, scheduleData);
@@ -216,6 +244,8 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 		}
 	};
 
+	const isCompleted = schedule.status === "ENVIADA" || Boolean(schedule.sentAt);
+
 	return (
         <div className={classes.root}>
             <ConfirmationModal
@@ -234,7 +264,13 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 				scroll="paper"
 			>
 				<DialogTitle id="form-dialog-title">
-					{schedule.status === 'ERRO' ? 'Erro de Envio' : `Mensagem ${capitalize(schedule.status)}`}
+					{isCompleted
+						? "Agendamento Cumprido ✓"
+						: schedule.status === "ERRO"
+						? "Erro de Envio"
+						: scheduleId
+						? "Editar Agendamento"
+						: "Novo Agendamento"}
 				</DialogTitle>
 				<div style={{ display: "none" }}>
 					<input
@@ -249,6 +285,10 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 					enableReinitialize={true}
 					validationSchema={ScheduleSchema}
 					onSubmit={(values, actions) => {
+						if (isCompleted) {
+							actions.setSubmitting(false);
+							return;
+						}
 						setTimeout(() => {
 							handleSaveSchedule(values);
 							actions.setSubmitting(false);
@@ -258,6 +298,26 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 					{({ touched, errors, isSubmitting, values, setFieldValue }) => (
 						<Form>
 							<DialogContent dividers>
+								{isCompleted && (
+									<div
+										style={{
+											marginBottom: 16,
+											padding: "10px 14px",
+											borderRadius: 10,
+											backgroundColor: "rgba(16, 185, 129, 0.12)",
+											border: "1px solid rgba(16, 185, 129, 0.3)",
+											color: "#10b981",
+											fontSize: "0.82rem",
+											fontWeight: 600,
+										}}
+									>
+										✓ Mensagem enviada em{" "}
+										{schedule.sentAt
+											? moment(schedule.sentAt).format("DD/MM/YYYY [às] HH:mm")
+											: moment(schedule.sendAt).format("DD/MM/YYYY [às] HH:mm")}
+										. Este registro é permanente e não pode ser alterado ou excluído.
+									</div>
+								)}
 								<div className={classes.multFieldLine}>
 									<FormControl
 										variant="outlined"
@@ -265,27 +325,74 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 									>
 										<Autocomplete
 											fullWidth
+											disabled={isCompleted}
 											value={currentContact}
 											options={contacts}
 											onChange={(e, contact) => {
 												const contactId = contact ? contact.id : '';
-												setSchedule({ ...schedule, contactId });
+												// Mantém o que já foi digitado (o form reinicializa a partir do estado).
+												setSchedule({ ...schedule, ...values, contactId });
 												setCurrentContact(contact ? contact : initialContact);
 											}}
 											getOptionLabel={(option) => option.name}
 											isOptionEqualToValue={(option, value) => {
 												return value.id === option.id
 											}}
-											renderInput={(params) => <TextField {...params} variant="outlined" placeholder="Contato" />}
+											renderInput={(params) => (
+												<TextField
+													{...params}
+													variant="outlined"
+													placeholder="Contato"
+													// Sem isto, contato digitado mas não escolhido na lista
+													// barrava o envio sem aviso nenhum.
+													error={touched.contactId && Boolean(errors.contactId)}
+													helperText={touched.contactId && errors.contactId}
+												/>
+											)}
 										/>
 									</FormControl>
 								</div>
+								{whatsapps.length > 1 && (
+									<>
+										<br />
+										<div className={classes.multFieldLine}>
+											<Field
+												as={TextField}
+												select
+												disabled={isCompleted}
+												label="Enviar pela conexão"
+												name="whatsappId"
+												variant="outlined"
+												fullWidth
+												slotProps={{
+													inputLabel: { shrink: true },
+													select: { displayEmpty: true },
+												}}
+												helperText={
+													values.whatsappId
+														? "O agendamento sai por este número."
+														: "Automático: usa a conexão do último atendimento do contato."
+												}
+											>
+												{user.profile === "admin" && <MenuItem value="">Automático</MenuItem>}
+												{whatsapps.map((w) => (
+													<MenuItem key={w.id} value={w.id}>
+														{w.name}
+														{w.provider === "fake" ? " (simulação — não entrega ao cliente)" : ""}
+														{w.status !== "CONNECTED" ? " — desconectada" : ""}
+													</MenuItem>
+												))}
+											</Field>
+										</div>
+									</>
+								)}
 								<br />
 								<div className={classes.multFieldLine}>
 									<Field
 										as={TextField}
 										rows={9}
 										multiline={true}
+										disabled={isCompleted}
 										label={i18n.t("scheduleModal.form.body")}
 										name="body"
 										inputRef={messageInputRef}
@@ -296,25 +403,23 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 										fullWidth
 									/>
 								</div>
-								<Grid>
-									<MessageVariablesPicker
-										disabled={isSubmitting}
-										onClick={value => handleClickMsgVar(value, setFieldValue)}
-									/>
-								</Grid>
+								{!isCompleted && (
+									<Grid>
+										<MessageVariablesPicker
+											disabled={isSubmitting}
+											onClick={value => handleClickMsgVar(value, setFieldValue)}
+										/>
+									</Grid>
+								)}
 								<br />
 								<div className={classes.multFieldLine}>
-									<Field
-										as={TextField}
+									<ThemedDateTimePicker
+										disabled={isCompleted}
 										label={i18n.t("scheduleModal.form.sendAt")}
-										type="datetime-local"
-										name="sendAt"
-										slotProps={{
-											inputLabel: { shrink: true },
-										}}
+										value={values.sendAt}
+										onChange={(val) => setFieldValue("sendAt", val)}
 										error={touched.sendAt && Boolean(errors.sendAt)}
 										helperText={touched.sendAt && errors.sendAt}
-										variant="outlined"
 										fullWidth
 									/>
 								</div>
@@ -323,35 +428,42 @@ const ScheduleModal = ({ open, onClose, scheduleId, contactId, cleanContact, rel
 										<Button startIcon={<AttachFile />}>
 											{attachment ? attachment.name : schedule.mediaName}
 										</Button>
-										<IconButton
-											onClick={() => setConfirmationOpen(true)}
-											color="secondary"
-										>
-											<DeleteOutline color="secondary" />
-										</IconButton>
+										{!isCompleted && (
+											<IconButton
+												onClick={() => setConfirmationOpen(true)}
+												color="secondary"
+											>
+												<DeleteOutline color="secondary" />
+											</IconButton>
+										)}
 									</Grid>
 								)}
 							</DialogContent>
-							<DialogActions>
-								{!attachment && !schedule.mediaPath && (
+							<DialogActions style={{ padding: "12px 20px", gap: 6 }}>
+								{!attachment && !schedule.mediaPath && !isCompleted && (
 									<Button
 										color="primary"
+										startIcon={<AttachFile fontSize="small" />}
 										onClick={() => attachmentFile.current.click()}
 										disabled={isSubmitting}
 										variant="outlined"
+										style={{ marginRight: "auto" }}
 									>
 										{i18n.t("quickMessages.buttons.attach")}
 									</Button>
 								)}
 								<Button
 									onClick={handleClose}
-									color="secondary"
 									disabled={isSubmitting}
 									variant="outlined"
+									style={{
+										borderColor: "rgba(148, 163, 184, 0.35)",
+										color: "inherit",
+									}}
 								>
-									{i18n.t("scheduleModal.buttons.cancel")}
+									{isCompleted ? "Fechar" : i18n.t("scheduleModal.buttons.cancel")}
 								</Button>
-								{(schedule.sentAt === null || schedule.sentAt === "") && (
+								{!isCompleted && (
 									<Button
 										type="submit"
 										color="primary"

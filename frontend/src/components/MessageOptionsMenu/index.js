@@ -50,7 +50,7 @@ const useStyles = makeStyles((theme) => ({
 	},
   }));
 
-const MessageOptionsMenu = ({ message, menuOpen, handleClose, anchorEl }) => {
+const MessageOptionsMenu = ({ message, menuOpen, handleClose, anchorEl, isMetaConnection = false }) => {
 	const classes = useStyles();
 	const { setReplyingMessage } = useContext(ReplyMessageContext);
 	const [confirmationOpen, setConfirmationOpen] = useState(false);
@@ -188,12 +188,13 @@ const MessageOptionsMenu = ({ message, menuOpen, handleClose, anchorEl }) => {
 				<MenuItem onClick={handleSetShowSelectCheckbox}>
 					{i18n.t("messageOptionsMenu.forward")}
 				</MenuItem>
-				{message.fromMe && (
+				{/* A Cloud API oficial não permite editar nem apagar mensagem enviada. */}
+				{message.fromMe && !isMetaConnection && (
 					<MenuItem onClick={handleOpenEditMessageModal}>
 						{i18n.t("messageOptionsMenu.edit")}
 					</MenuItem>
 				)}
-				{message.fromMe && (
+				{message.fromMe && !isMetaConnection && (
 					<MenuItem onClick={handleOpenConfirmationModal}>
 						{i18n.t("messageOptionsMenu.delete")}
 					</MenuItem>
@@ -275,6 +276,7 @@ MessageOptionsMenu.propTypes = {
     menuOpen: PropTypes.bool.isRequired,
     handleClose: PropTypes.func.isRequired,
     anchorEl: PropTypes.object,
+    isMetaConnection: PropTypes.bool,
     onReaction: PropTypes.func, // Callback opcional chamado após uma reação
     availableReactions: PropTypes.arrayOf(PropTypes.string) // Lista opcional de reações disponíveis
 }

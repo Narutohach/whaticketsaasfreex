@@ -227,9 +227,11 @@ const Queues = () => {
                       <span
                         style={{
                           backgroundColor: queue.color,
-                          width: 60,
-                          height: 20,
+                          width: 44,
+                          height: 18,
+                          borderRadius: 6,
                           alignSelf: "center",
+                          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.2)",
                         }}
                       />
                     </div>

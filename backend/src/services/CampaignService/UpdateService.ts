@@ -2,6 +2,7 @@ import AppError from "../../errors/AppError";
 import Campaign from "../../models/Campaign";
 import ContactList from "../../models/ContactList";
 import Whatsapp from "../../models/Whatsapp";
+import ValidateMetaCampaign from "./ValidateMetaCampaign";
 
 interface Data {
   id: number | string;
@@ -22,6 +23,10 @@ interface Data {
   confirmationMessage4?: string;
   confirmationMessage5?: string;
   fileListId: number;
+  whatsappId?: number;
+  templateName?: string;
+  templateLanguage?: string;
+  templateVariables?: unknown;
 }
 
 const UpdateService = async (data: Data): Promise<Campaign> => {
@@ -50,7 +55,15 @@ const UpdateService = async (data: Data): Promise<Campaign> => {
     data.status = "PROGRAMADA";
   }
 
-  const { id: _id, ...updateData } = data;
+  const validated = await ValidateMetaCampaign({
+    ...data,
+    whatsappId: data.whatsappId ?? record.whatsappId,
+    templateName: data.templateName ?? record.templateName,
+    templateLanguage: data.templateLanguage ?? record.templateLanguage,
+    confirmation: data.confirmation ?? record.confirmation
+  });
+
+  const { id: _id, ...updateData } = validated;
 
   await record.update({
     ...updateData,

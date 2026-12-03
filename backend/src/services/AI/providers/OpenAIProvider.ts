@@ -128,8 +128,36 @@ export class OpenAIProvider implements AIProvider {
     }
   }
 
+  /** Transcrição via /v1/audio/transcriptions (Whisper). */
   async transcribeAudio(filePath: string, model: string = "whisper-1"): Promise<string> {
-    // Standard transcription using whisper
-    return "";
+    try {
+      const buffer = await fs.promises.readFile(filePath);
+      const form = new FormData();
+      form.append("model", model);
+      form.append("language", "pt");
+      form.append("response_format", "json");
+      form.append("file", new Blob([new Uint8Array(buffer)]), filePath.split(/[\\/]/).pop() || "audio.ogg");
+
+      const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        body: form,
+        signal: AbortSignal.timeout(60 * 1000)
+      });
+      const text = await response.text();
+      let parsed: any = {};
+      try {
+        parsed = text ? JSON.parse(text) : {};
+      } catch {
+        parsed = {};
+      }
+      if (!response.ok) {
+        throw this.mapError({ statusCode: response.status, message: parsed.error?.message || text });
+      }
+      return String(parsed.text || "").trim();
+    } catch (err: any) {
+      if (err instanceof AIError) throw err;
+      throw this.mapError(err);
+    }
   }
 }

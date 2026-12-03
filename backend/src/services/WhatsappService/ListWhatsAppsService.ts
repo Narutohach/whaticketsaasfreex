@@ -27,7 +27,7 @@ const ListWhatsAppsService = async ({
   };
 
   if (!includeCredentials) {
-    options.attributes = { exclude: ["session", "token"] };
+    options.attributes = { exclude: ["session", "token", "metaAppSecret"] };
   }
 
   const whatsapps = await Whatsapp.findAll(options);

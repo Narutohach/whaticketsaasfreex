@@ -19,14 +19,18 @@ const useStyles = makeStyles(theme => ({
 	},
 }));
 
-const ButtonWithSpinner = ({ loading, children, ...rest }) => {
+const ButtonWithSpinner = ({ loading, children, className, ...rest }) => {
 	const classes = useStyles();
 
 	return (
-		<Button className={classes.button} disabled={loading} {...rest}>
+		<Button
+			className={`${classes.button} ${className || ""}`}
+			disabled={loading}
+			{...rest}
+		>
 			{children}
 			{loading && (
-				<CircularProgress size={24} className={classes.buttonProgress} />
+				<CircularProgress size={16} className={classes.buttonProgress} />
 			)}
 		</Button>
 	);

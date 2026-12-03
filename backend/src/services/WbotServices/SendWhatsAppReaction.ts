@@ -1,3 +1,4 @@
+import { contactJid } from "../../helpers/ContactJid";
 import { WAMessage } from "@whiskeysockets/baileys";
 import WALegacySocket from "@whiskeysockets/baileys";
 import * as Sentry from "@sentry/node";
@@ -23,7 +24,7 @@ const SendWhatsAppReaction = async ({
 }: ReactionRequest): Promise<WAMessage> => {
   const wbot = await GetTicketWbot(ticket);
 
-  const number = `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`;
+  const number = contactJid(ticket.contact, ticket.isGroup);
 
   try {
     const messageToReact = await Message.findOne({

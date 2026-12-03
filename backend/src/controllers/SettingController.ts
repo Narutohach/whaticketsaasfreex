@@ -18,6 +18,7 @@ import GetPublicSettingsCompanyId, {
   isPublicSettingKey
 } from "../helpers/PublicSettings";
 import { registerAudit } from "../helpers/RegisterAudit";
+import { isSecretSettingKey } from "../helpers/SecretSettings";
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
@@ -28,7 +29,13 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 
   const settings = await ListSettingsService({ companyId });
 
-  return res.status(200).json(settings);
+  // Quem não é admin não recebe as credenciais de integração.
+  const visible =
+    req.user.profile === "admin"
+      ? settings
+      : (settings || []).filter(setting => !isSecretSettingKey(setting.key));
+
+  return res.status(200).json(visible);
 };
 
 export const update = async (
@@ -49,9 +56,13 @@ export const update = async (
   });
 
   const io = getIO();
+  // O canal vai para todos os conectados (inclusive atendentes): credencial
+  // de integração sai sem o valor.
   io.to(`company-${companyId}-mainchannel`).emit(`company-${companyId}-settings`, {
     action: "update",
-    setting
+    setting: isSecretSettingKey(setting?.key)
+      ? { ...(setting as any)?.toJSON?.() ?? setting, value: undefined }
+      : setting
   });
 
   // Apenas a chave: muitos valores de configuração são credenciais de
@@ -75,6 +86,10 @@ export const show = async (
 ): Promise<Response> => {
   const { companyId } = req.user;
   const { settingKey } = req.params;
+
+  if (req.user.profile !== "admin" && isSecretSettingKey(settingKey)) {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
 
   const retornoData = await ShowSettingsService({ settingKey, companyId });
 

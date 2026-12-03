@@ -17,6 +17,12 @@ jest.mock("../../models/Whatsapp", () => ({
   findByPk: jest.fn()
 }));
 
+const mockCacheSet = jest.fn().mockResolvedValue("OK");
+
+jest.mock("../../libs/cache", () => ({
+  cacheLayer: { set: (...args: unknown[]) => mockCacheSet(...args) }
+}));
+
 const mockMarkAsRead = jest.fn();
 
 jest.mock("../../services/Channels/ChannelProviderFactory", () => ({
@@ -58,6 +64,15 @@ describe("SetTicketMessagesAsRead", () => {
       { read: true },
       { where: { ticketId: 42, read: false } }
     );
+  });
+
+  it("zera também o contador em cache do contato (senão o próximo recebido soma do valor antigo)", async () => {
+    mockMessageFindOne.mockResolvedValueOnce(null);
+    const ticket = { ...buildTicket(), contactId: 9 };
+
+    await SetTicketMessagesAsRead(ticket);
+
+    expect(mockCacheSet).toHaveBeenCalledWith("contacts:9:unreads", "0");
   });
 
   it("still marks messages as read when there is no unread message", async () => {

@@ -255,8 +255,12 @@ const TicketsListCustom = (props) => {
 
     socket.on(`company-${companyId}-appMessage`, (data) => {
       const queueIds = queues.map((q) => q.id);
+      // Ticket atribuído ao próprio atendente sempre atualiza, mesmo sem fila
+      // ou numa fila fora das dele (antes era descartado e a lista congelava).
+      const isMine = data.ticket?.userId && data.ticket.userId === user?.id;
       if (
         profile === "user" &&
+        !isMine &&
         (queueIds.indexOf(data.ticket?.queue?.id) === -1 ||
           data.ticket.queue === null)
       ) {

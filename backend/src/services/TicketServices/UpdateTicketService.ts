@@ -1,3 +1,7 @@
+import { contactJid } from "../../helpers/ContactJid";
+import formatBody from "../../helpers/Mustache";
+import { ratingHasOwnScale } from "../../helpers/RatingScale";
+import { queueRoom } from "../../helpers/QueueRoom";
 import moment from "moment";
 import { logger } from "../../utils/logger";
 import CheckContactOpenTickets from "../../helpers/CheckContactOpenTickets";
@@ -117,26 +121,52 @@ const UpdateTicketService = async ({
     ticket.status !== "pending" &&  // Adiciona a verificação para evitar avaliação em status pendente
     !ticket.contact.isGroup &&
     !ticket.contact.disableBot &&
-    settingEvaluation?.value === "enabled"
+    settingEvaluation?.value === "enabled" &&
+    // Avaliação por conexão: só sai onde a "Mensagem de avaliação" está
+    // preenchida (ex.: RH com avaliação, TI sem).
+    !isNil(ratingMessage) &&
+    ratingMessage.trim() !== ""
   ) {
     if (ticketTraking.ratingAt == null && ticketTraking.userId !== null) {
-      const bodyRatingMessage = `${
-        ratingMessage ? ratingMessage + "\n\n" : ""
-      }Digite de 1 a 5 para qualificar nosso atendimento:\n\n*1* - 😞 _Péssimo_\n*2* - 😕 _Ruim_\n*3* - 😐 _Neutro_\n*4* - 🙂 _Bom_\n*5* - 😊 _Ótimo_`;
+      // Se a mensagem da conexão já traz a própria escala (ex.: "1️⃣ Péssimo"
+      // ou "1 - Péssimo"), ela vai como está; senão acrescenta a escala padrão.
+      const hasOwnScale = ratingHasOwnScale(ratingMessage);
+      const bodyRatingMessage = hasOwnScale
+        ? formatBody(ratingMessage, ticket.contact)
+        : `${
+            ratingMessage ? formatBody(ratingMessage, ticket.contact) + "\n\n" : ""
+          }Digite de 1 a 5 para qualificar nosso atendimento:\n\n*1* - 😞 _Péssimo_\n*2* - 😕 _Ruim_\n*3* - 😐 _Neutro_\n*4* - 🙂 _Bom_\n*5* - 😊 _Ótimo_`;
 
-      try {
-        await SendWhatsAppMessage({ body: bodyRatingMessage, ticket });
-      } catch (err) {
-        logger.warn(`Não foi possível enviar mensagem de avaliação do ticket ${ticket.id}: ${err}`);
-      }
-
+      // Estado próprio enquanto espera a nota. Antes o ticket continuava
+      // "open" no banco: o eco da própria mensagem de avaliação era gravado
+      // como mensagem nova e o atendimento reaparecia em "Atendendo" —
+      // finaliza, reabre, finaliza... A nota (ou qualquer outra mensagem do
+      // cliente) é tratada no wbotMessageListener.
+      await ticket.update({ status: "nps" });
       await ticketTraking.update({
         ratingAt: moment().toDate()
       });
 
+      try {
+        // ‎ = marca de mensagem automática: o eco é ignorado pelo
+        // listener; gravamos aqui mesmo para ficar no histórico.
+        const sentRating = await SendWhatsAppMessage({
+          body: `‎${bodyRatingMessage}`,
+          ticket
+        });
+        if (sentRating) {
+          const { verifyMessage } = await import(
+            "../WbotServices/wbotMessageListener"
+          );
+          await verifyMessage(sentRating, ticket, ticket.contact);
+        }
+      } catch (err) {
+        logger.warn(`Não foi possível enviar mensagem de avaliação do ticket ${ticket.id}: ${err}`);
+      }
+
       // Remove o ticket da lista de abertos
       io.to(`company-${ticket.companyId}-open`)
-        .to(`queue-${ticket.queueId}-open`)
+        .to(queueRoom(ticket.companyId, ticket.queueId, "open"))
         .to(ticketId.toString())
         .emit(`company-${ticket.companyId}-ticket`, {
           action: "delete",
@@ -158,7 +188,7 @@ const UpdateTicketService = async ({
       !isNil(complationMessage) &&
       complationMessage !== ""
     ) {
-      const body = `\u200e${complationMessage}`;
+      const body = `\u200e${formatBody(complationMessage, ticket.contact)}`;
       try {
         await SendWhatsAppMessage({ body, ticket });
       } catch (err) {
@@ -196,7 +226,7 @@ const UpdateTicketService = async ({
         const msgtxt = "*Mensagem automática*:\nVocê foi transferido para o departamento *" + queue?.name + "*\naguarde, já vamos te atender!";
 
         const queueChangedMessage = await wbot.sendMessage(
-          `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          contactJid(ticket.contact, ticket.isGroup),
           {
             text: msgtxt
           }
@@ -211,7 +241,7 @@ const UpdateTicketService = async ({
           const msgtxt = "*Mensagem automática*:\nFoi transferido para o atendente *" + nome.name + "*\naguarde, já vamos te atender!";
 
           const queueChangedMessage = await wbot.sendMessage(
-            `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+            contactJid(ticket.contact, ticket.isGroup),
             {
               text: msgtxt
             }
@@ -227,7 +257,7 @@ const UpdateTicketService = async ({
             const msgtxt = "*Mensagem automática*:\nVocê foi transferido para o departamento *" + queue?.name + "* e contará com a presença de *" + nome.name + "*\naguarde, já vamos te atender!";
 
             const queueChangedMessage = await wbot.sendMessage(
-              `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+              contactJid(ticket.contact, ticket.isGroup),
               {
                 text: msgtxt
               }
@@ -241,7 +271,7 @@ const UpdateTicketService = async ({
               const msgtxt = "*Mensagem automática*:\nVocê foi transferido para o departamento *" + queue?.name + "*\naguarde, já vamos te atender!";
 
               const queueChangedMessage = await wbot.sendMessage(
-                `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+                contactJid(ticket.contact, ticket.isGroup),
                 {
                   text: msgtxt
                 }
@@ -285,10 +315,17 @@ const UpdateTicketService = async ({
 
     await ticketTraking.save();
 
-    if (ticket.status !== oldStatus || ticket.user?.id !== oldUserId) {
+    // O "delete" vai para a sala de ONDE o ticket saiu: fila antiga e status
+    // antigo. Antes usava ticket.queueId (a fila nova) e ignorava troca só de
+    // fila — o card ficava "fantasma" na fila anterior.
+    if (
+      ticket.status !== oldStatus ||
+      ticket.user?.id !== oldUserId ||
+      ticket.queueId !== oldQueueId
+    ) {
 
       io.to(`company-${companyId}-${oldStatus}`)
-        .to(`queue-${ticket.queueId}-${oldStatus}`)
+        .to(queueRoom(ticket.companyId, oldQueueId, oldStatus))
         .to(`user-${oldUserId}`)
         .emit(`company-${companyId}-ticket`, {
           action: "delete",
@@ -298,8 +335,8 @@ const UpdateTicketService = async ({
 
     io.to(`company-${companyId}-${ticket.status}`)
       .to(`company-${companyId}-notification`)
-      .to(`queue-${ticket.queueId}-${ticket.status}`)
-      .to(`queue-${ticket.queueId}-notification`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
+      .to(queueRoom(ticket.companyId, ticket.queueId, "notification"))
       .to(ticketId.toString())
       .to(`user-${ticket?.userId}`)
       .to(`user-${oldUserId}`)

@@ -7,9 +7,12 @@ import Queue from "../../models/Queue";
 import Ticket from "../../models/Ticket";
 import TicketTag from "../../models/TicketTag";
 import Prompt from "../../models/Prompt";
+import Whatsapp from "../../models/Whatsapp";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import { ExecuteAIService } from "../AI/ExecuteAIService";
+import { BaileysChannelProvider } from "../Channels/BaileysChannelProvider";
+import { safeFetch } from "../../helpers/SafeOutbound";
 import { getIO } from "../../libs/socket";
 
 // Limite de nós executados em sequência numa única mensagem recebida — evita
@@ -101,6 +104,134 @@ const evaluateCondition = (
   }
 };
 
+interface ChoiceOption {
+  id: string;
+  label: string;
+}
+
+// Monta o texto de fallback (numerado) enviado junto das opções — é o que
+// aparece se o cliente estiver num WhatsApp/versão que não renderiza
+// botões/lista, e é também o texto usado no Simulador antes de desenhar os
+// botões clicáveis.
+const buildChoiceText = (
+  text: string,
+  options: ChoiceOption[]
+): string => {
+  const list = options
+    .map((opt, index) => `${index + 1}️⃣ ${opt.label}`)
+    .join("\n");
+  return list ? `${text}\n\n${list}` : text;
+};
+
+const matchChoiceOption = (
+  options: ChoiceOption[],
+  incomingText: string
+): ChoiceOption | undefined => {
+  const trimmed = (incomingText || "").trim();
+  if (!trimmed) return undefined;
+
+  if (/^\d+$/.test(trimmed)) {
+    const byIndex = options[parseInt(trimmed, 10) - 1];
+    if (byIndex) return byIndex;
+  }
+
+  const lower = trimmed.toLowerCase();
+  return options.find(
+    opt => opt.id === trimmed || opt.label.trim().toLowerCase() === lower
+  );
+};
+
+const sendChoiceNodeMessage = async (
+  node: FlowNode,
+  ticket: Ticket,
+  variables: Record<string, any>,
+  contact: Contact
+): Promise<void> => {
+  const options: ChoiceOption[] = Array.isArray(node.data?.options)
+    ? node.data.options
+    : [];
+  const text = interpolate(node.data?.text, variables, contact);
+  await SendWhatsAppMessage({
+    body: buildChoiceText(text, options),
+    ticket,
+    choiceOptions: options
+  });
+};
+
+// Envia pela sessão da conexão (wbot). Em conexão fake, Baileys real e Meta
+// Cloud API (ponte de MetaSocketAdapter) a sessão ecoa a mensagem enviada
+// para o wbotMessageListener, que a grava no histórico do ticket — o
+// MetaCloudApiChannelProvider direto mandava por link e não gravava nada.
+const sendMediaNodeMessage = async (
+  node: FlowNode,
+  ticket: Ticket,
+  variables: Record<string, any>,
+  contact: Contact
+): Promise<void> => {
+  const url = interpolate(node.data?.url, variables, contact);
+  if (!url) return;
+  // Nó de mídia aceita só URL http(s); caminho de arquivo do servidor nunca.
+  // (O destino ainda é validado contra hosts internos no envio.)
+  if (!/^https?:\/\//i.test(url.trim())) {
+    logger.warn(`FlowEngine: URL de mídia recusada no node ${node.id} (só http/https)`);
+    return;
+  }
+
+  const caption = interpolate(node.data?.caption, variables, contact);
+  const mediaType = node.data?.mediaType || "image";
+
+  // `ticket.whatsapp`, quando presente, às vezes vem de um include com
+  // `attributes: ["name"]` (usado em outros lugares só pra exibição — ver
+  // CreateMessageService/ShowTicketService/ListTicketsService) e não serve
+  // pra montar o ChannelProvider, que precisa de `id`/`provider` de verdade.
+  // Por isso busca sempre uma linha completa por `whatsappId`, ignorando a
+  // associação eager-loaded do ticket.
+  if (!ticket.whatsappId) return;
+  const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
+  if (!whatsapp) return;
+
+  try {
+    const channel = new BaileysChannelProvider(whatsapp.id);
+    await channel.sendMedia({
+      to: ticket.contact.number,
+      mediaPath: url,
+      mediaType,
+      caption: caption || undefined,
+      filename: node.data?.fileName || undefined
+    });
+    await ticket.update({ lastMessage: caption || `[${mediaType}]` });
+  } catch (err: any) {
+    logger.warn(`FlowEngine: falha ao enviar mídia no node ${node.id}: ${err.message}`);
+  }
+};
+
+// Validação tipada da resposta de um node "question" (equivalente ao
+// "question input" tipado do Typebot: número/e-mail/data). `null` significa
+// "válido" (nenhum tipo exige validação ou o texto bate com o tipo pedido);
+// uma string é a mensagem de erro a reenviar pro contato.
+const validateQuestionInput = (
+  inputType: string | undefined,
+  text: string
+): string | null => {
+  const trimmed = (text || "").trim();
+  switch (inputType) {
+    case "number":
+      return /^-?\d+([.,]\d+)?$/.test(trimmed)
+        ? null
+        : "Isso não parece um número. Pode digitar só os números, por favor?";
+    case "email":
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
+        ? null
+        : "Isso não parece um e-mail válido. Pode digitar de novo?";
+    case "date":
+      return /^\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}$/.test(trimmed)
+        ? null
+        : "Isso não parece uma data válida (ex: 31/12/2026). Pode digitar de novo?";
+    default:
+      return null;
+  }
+};
+
 const emitFlowSessionUpdate = (ticket: Ticket, session: FlowSession): void => {
   try {
     const io = getIO();
@@ -150,10 +281,13 @@ const runHttpRequestNode = async (
       }
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    const response = await fetch(interpolatedUrl, { ...init, signal: controller.signal });
-    clearTimeout(timeout);
+    // safeFetch bloqueia hosts internos (127.0.0.1, Redis, metadados da nuvem
+    // etc.) — o fluxo é editado pelo cliente do SaaS. APIs internas legítimas
+    // entram em OUTBOUND_ALLOWED_HOSTS.
+    const response = await safeFetch(interpolatedUrl, {
+      ...init,
+      signal: AbortSignal.timeout(10000)
+    });
 
     if (saveResponseAs) {
       const contentType = response.headers.get("content-type") || "";
@@ -251,10 +385,65 @@ export const processIncomingMessage = async ({
   let nextNode: FlowNode | undefined;
 
   if (session.status === "waiting_input") {
-    if (session.waitingVariable) {
-      variables[session.waitingVariable] = incomingText;
+    const currentNode = findNode(flow, session.currentNodeId);
+
+    if (currentNode?.type === "choice") {
+      const options: ChoiceOption[] = Array.isArray(currentNode.data?.options)
+        ? currentNode.data.options
+        : [];
+      const matched = matchChoiceOption(options, incomingText);
+
+      if (currentNode.data?.variableName) {
+        variables[currentNode.data.variableName] = matched
+          ? matched.label
+          : incomingText;
+      }
+
+      if (matched) {
+        nextNode = findNextNode(flow, currentNode.id, matched.id);
+      } else {
+        nextNode = findNextNode(flow, currentNode.id, "fallback");
+
+        if (!nextNode) {
+          // Sem opção correspondente e sem edge de fallback configurada:
+          // reenvia a mesma pergunta em vez de deixar o fluxo seguir com um
+          // valor inválido ou travar sem responder nada ao cliente.
+          await sendChoiceNodeMessage(currentNode, ticket, variables, contact);
+          await session.update({ variables });
+          emitFlowSessionUpdate(ticket, session);
+          return { handled: true };
+        }
+      }
+    } else if (
+      currentNode?.type === "question" &&
+      currentNode.data?.inputType &&
+      currentNode.data.inputType !== "text"
+    ) {
+      const validationError = validateQuestionInput(currentNode.data.inputType, incomingText);
+
+      if (validationError) {
+        // Resposta não bate com o tipo esperado: reenvia um aviso (tipo o
+        // "question input" tipado do Typebot) em vez de seguir o fluxo com
+        // um valor inválido salvo na variável.
+        await SendWhatsAppMessage({
+          body: currentNode.data?.invalidMessage || validationError,
+          ticket
+        });
+        await session.update({ variables });
+        emitFlowSessionUpdate(ticket, session);
+        return { handled: true };
+      }
+
+      if (session.waitingVariable) {
+        variables[session.waitingVariable] = incomingText.trim();
+      }
+      nextNode = findNextNode(flow, session.currentNodeId);
+    } else {
+      if (session.waitingVariable) {
+        variables[session.waitingVariable] = incomingText;
+      }
+      nextNode = findNextNode(flow, session.currentNodeId);
     }
-    nextNode = findNextNode(flow, session.currentNodeId);
   } else {
     nextNode = findNode(flow, session.currentNodeId);
   }
@@ -281,11 +470,29 @@ export const processIncomingMessage = async ({
         continue;
       }
 
+      case "media": {
+        await sendMediaNodeMessage(node, ticket, variables, contact);
+        nextNode = findNextNode(flow, node.id);
+        continue;
+      }
+
       case "question": {
         const text = interpolate(node.data?.text, variables, contact);
         if (text) {
           await SendWhatsAppMessage({ body: text, ticket });
         }
+        await session.update({
+          status: "waiting_input",
+          currentNodeId: node.id,
+          waitingVariable: node.data?.variableName || null,
+          variables
+        });
+        emitFlowSessionUpdate(ticket, session);
+        return { handled: true };
+      }
+
+      case "choice": {
+        await sendChoiceNodeMessage(node, ticket, variables, contact);
         await session.update({
           status: "waiting_input",
           currentNodeId: node.id,

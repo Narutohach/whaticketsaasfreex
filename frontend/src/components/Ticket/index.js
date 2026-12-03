@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useHistory, useParams } from "react-router-dom";
 import clsx from "clsx";
 import { toast } from "react-toastify";
@@ -101,7 +101,9 @@ const Ticket = () => {
           const { queues, profile } = user;
 
           const queueAllowed = queues.find((q) => q.id === queueId);
-          if (queueAllowed === undefined && profile !== "admin") {
+          // Sem fila aparece para todos na lista; bloquear aqui deixava o
+          // atendente sem conseguir abrir a conversa que ele mesmo iniciou.
+          if (queueId && queueAllowed === undefined && profile !== "admin") {
             toast.error("Acesso não permitido");
             history.push("/tickets");
             return;
@@ -113,6 +115,9 @@ const Ticket = () => {
         } catch (err) {
           setLoading(false);
           toastError(err);
+          // Atendimento que o usuário não enxerga: volta para a lista em vez
+          // de deixar a tela vazia.
+          if (err?.response?.status === 403) history.push("/tickets");
         }
       };
       fetchTicket();
@@ -120,18 +125,26 @@ const Ticket = () => {
     return () => clearTimeout(delayDebounceFn);
   }, [ticketId, user, history]);
 
+  // Inscrição uma vez por atendimento (pelo id). Antes dependia do objeto
+  // `ticket`: cada "update" do atendimento trocava o objeto, refazia a
+  // inscrição e mensagens chegando nesse meio-tempo se perdiam.
+  const currentTicketIdRef = useRef(null);
+  currentTicketIdRef.current = ticket.id;
+
   useEffect(() => {
+    if (!ticket.id) return undefined;
     const companyId = localStorage.getItem("companyId");
     const socket = socketManager.getSocket(companyId);
+    const subscribedId = ticket.id;
 
-    socket.on("ready", () => socket.emit("joinChatBox", `${ticket.id}`));
+    socket.on("ready", () => socket.emit("joinChatBox", `${subscribedId}`));
 
     socket.on(`company-${companyId}-ticket`, (data) => {
-      if (data.action === "update" && data.ticket.id === ticket.id) {
+      if (data.action === "update" && data.ticket.id === currentTicketIdRef.current) {
         setTicket(data.ticket);
       }
 
-      if (data.action === "delete" && data.ticketId === ticket.id) {
+      if (data.action === "delete" && data.ticketId === currentTicketIdRef.current) {
         history.push("/tickets");
       }
     });
@@ -150,7 +163,8 @@ const Ticket = () => {
     return () => {
       socket.disconnect();
     };
-  }, [ticketId, ticket, history, socketManager]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticket.id, history, socketManager]);
 
   const toggleCrm = () => {
     setCrmOpen((prev) => !prev);

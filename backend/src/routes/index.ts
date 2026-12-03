@@ -34,8 +34,12 @@ import forgotsRoutes from "./forgotPasswordRoutes";
 import versionRouter from "./versionRoutes";
 import reportsRoutes from './reportsRoutes';
 import metaWebhookRoutes from "./metaWebhookRoutes";
+import metaEmbeddedSignupRoutes from "./metaEmbeddedSignupRoutes";
 import auditLogRoutes from "./auditLogRoutes";
 import flowRoutes from "./flowRoutes";
+import pabxRoutes from "./pabxRoutes";
+import fakeWhatsappRoutes from "./fakeWhatsappRoutes";
+import chatImportRoutes from "./chatImportRoutes";
 
 const routes = Router();
 
@@ -73,7 +77,11 @@ routes.use(forgotsRoutes);
 routes.use(reportsRoutes);
 routes.use(versionRouter);
 routes.use(metaWebhookRoutes);
+routes.use(metaEmbeddedSignupRoutes);
 routes.use(auditLogRoutes);
 routes.use(flowRoutes);
+routes.use(pabxRoutes);
+routes.use(fakeWhatsappRoutes);
+routes.use(chatImportRoutes);
 
 export default routes;

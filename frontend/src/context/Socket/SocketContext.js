@@ -1,6 +1,36 @@
 import { createContext } from "react";
 import openSocket from "socket.io-client";
 import { isExpired, decodeToken } from "react-jwt";
+import api, { storeSession } from "../../services/api";
+
+const readStoredToken = () => {
+  try {
+    return JSON.parse(localStorage.getItem("token"));
+  } catch {
+    return null;
+  }
+};
+
+let refreshingToken = null;
+
+/** Token válido para o socket: o salvo, ou um renovado pelo cookie de refresh. */
+export const getFreshToken = async () => {
+  const stored = readStoredToken();
+  if (stored && !isExpired(stored)) return stored;
+  if (!refreshingToken) {
+    refreshingToken = api
+      .post("/auth/refresh_token")
+      .then(({ data }) => {
+        storeSession(data);
+        return data.token;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshingToken = null;
+      });
+  }
+  return refreshingToken;
+};
 
 class ManagedSocket {
   constructor(socketManager) {
@@ -105,10 +135,10 @@ const SocketManager = {
       }
       
       if ( isExpired(token) ) {
-        console.warn("Expired token detected in SocketManager, clearing auth");
-        localStorage.removeItem("token");
-        localStorage.removeItem("companyId");
-        localStorage.removeItem("userId");
+        // Não apaga o login: o useAuth/interceptor da API renovam o token, e a
+        // próxima chamada a getSocket já abre o socket com o token novo.
+        console.warn("Expired token detected in SocketManager, waiting for refresh");
+        getFreshToken();
         return new DummySocket();
       }
 
@@ -122,47 +152,39 @@ const SocketManager = {
         query: { token },
       });
 
-      this.currentSocket.io.on("reconnect_attempt", () => {
-        this.currentSocket.io.opts.query.r = 1;
-        try {
-          token = JSON.parse(localStorage.getItem("token"));
-        } catch {
-          token = null;
+      // O token de acesso dura 15 min e só é renovado quando uma chamada à API
+      // falha. Antes, se o socket caísse (deploy, rede, notebook dormindo) com
+      // o token vencido, a reconexão era abandonada e ainda apagava token,
+      // companyId e userId do navegador: o chat parava de atualizar até um F5.
+      // Agora renova o token (mesmo /auth/refresh_token do F5) e reconecta.
+      const socket = this.currentSocket;
+      socket.io.on("reconnect_attempt", () => {
+        socket.io.opts.query.r = 1;
+        const stored = readStoredToken();
+        if (stored && !isExpired(stored)) {
+          socket.io.opts.query.token = stored;
+          return;
         }
-        if ( !token || isExpired(token) ) {
-          console.warn("Token expired or missing during reconnect, aborting");
-          localStorage.removeItem("token");
-          localStorage.removeItem("companyId");
-          localStorage.removeItem("userId");
-          this.currentSocket.disconnect();
-        } else {
-          console.warn("Using new token");
-          this.currentSocket.io.opts.query.token = token;
-        }
+        // Esta tentativa ainda vai com o token velho; o servidor recusa e o
+        // handler de "disconnect" abaixo reconecta com o token renovado.
+        getFreshToken().then((fresh) => {
+          if (fresh) socket.io.opts.query.token = fresh;
+        });
       });
-      
-      this.currentSocket.on("disconnect", (reason) => {
+
+      socket.on("disconnect", async (reason) => {
         console.warn(`socket disconnected because: ${reason}`);
-        if (reason.startsWith("io server disconnect")) {
-          console.warn("trying to reconnect", this.currentSocket);
-          try {
-            token = JSON.parse(localStorage.getItem("token"));
-          } catch {
-            token = null;
-          }
-          
-          if ( !token || isExpired(token) ) {
-            console.warn("Expired token on disconnect, aborting reconnect");
-            localStorage.removeItem("token");
-            localStorage.removeItem("companyId");
-            localStorage.removeItem("userId");
-            return;
-          }
-          console.warn("Reconnecting using refreshed token");
-          this.currentSocket.io.opts.query.token = token;
-          this.currentSocket.io.opts.query.r = 1;
-          this.currentSocket.connect();
-        }        
+        if (!reason.startsWith("io server disconnect")) return;
+        const fresh = await getFreshToken();
+        if (!fresh) {
+          // Sessão realmente expirou: o interceptor da API leva ao login.
+          console.warn("Could not refresh token; socket stays offline");
+          return;
+        }
+        if (this.currentSocket !== socket) return;
+        socket.io.opts.query.token = fresh;
+        socket.io.opts.query.r = 1;
+        socket.connect();
       });
       
       this.currentSocket.on("connect", (...params) => {

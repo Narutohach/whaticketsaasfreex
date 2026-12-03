@@ -10,6 +10,10 @@ const DeleteService = async (id: string | number, companyId: number): Promise<vo
     throw new AppError("ERR_NO_SCHEDULE_FOUND", 404);
   }
 
+  if (schedule.status === "ENVIADA" || schedule.sentAt != null) {
+    throw new AppError("Não é possível excluir um agendamento que já foi cumprido.");
+  }
+
   await schedule.destroy();
 };
 

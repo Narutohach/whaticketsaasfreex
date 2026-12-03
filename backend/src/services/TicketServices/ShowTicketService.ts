@@ -16,7 +16,7 @@ const ShowTicketService = async (
       {
         model: Contact,
         as: "contact",
-        attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid"],
+        attributes: ["id", "name", "number", "email", "profilePicUrl", "isLid", "lid"],
         include: ["extraInfo"]
       },
       {
@@ -40,7 +40,7 @@ const ShowTicketService = async (
       {
         model: Whatsapp,
         as: "whatsapp",
-        attributes: ["name"]
+        attributes: ["id", "name", "provider"]
       },
       {
         model: Tag,

@@ -3,6 +3,7 @@ import AppError from "../../errors/AppError";
 import Campaign from "../../models/Campaign";
 import ContactList from "../../models/ContactList";
 import Whatsapp from "../../models/Whatsapp";
+import ValidateMetaCampaign from "./ValidateMetaCampaign";
 
 interface Data {
   name: string;
@@ -22,9 +23,14 @@ interface Data {
   confirmationMessage4?: string;
   confirmationMessage5?: string;
   fileListId: number;
+  whatsappId?: number;
+  templateName?: string;
+  templateLanguage?: string;
+  templateVariables?: unknown;
 }
 
-const CreateService = async (data: Data): Promise<Campaign> => {
+const CreateService = async (input: Data): Promise<Campaign> => {
+  const data = await ValidateMetaCampaign(input);
   const { name } = data;
 
   const ticketnoteSchema = Yup.object().shape({

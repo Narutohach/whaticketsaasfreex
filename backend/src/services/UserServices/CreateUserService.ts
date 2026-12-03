@@ -1,3 +1,4 @@
+import { USER_PROFILES } from "../../helpers/UserProfiles";
 import * as Yup from "yup";
 
 import AppError from "../../errors/AppError";
@@ -59,6 +60,7 @@ const CreateUserService = async ({
 
   const schema = Yup.object().shape({
     name: Yup.string().required().min(2),
+    profile: Yup.string().oneOf([...USER_PROFILES]),
     email: Yup.string()
       .email()
       .required()
@@ -77,7 +79,7 @@ const CreateUserService = async ({
   });
 
   try {
-    await schema.validate({ email, password, name });
+    await schema.validate({ email, password, name, profile });
   } catch (err) {
     throw new AppError(err.message);
   }

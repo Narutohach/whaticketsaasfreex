@@ -25,6 +25,7 @@ import ButtonWithSpinner from "../ButtonWithSpinner";
 import toastError from "../../errors/toastError";
 import useQueues from "../../hooks/useQueues";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { canUseWhatsapp } from "../../utils/allowedWhatsapps";
 
 const useStyles = makeStyles((theme) => ({
   maxWidth: {
@@ -117,6 +118,41 @@ const TransferTicketModalCustom = ({ modalOpen, onClose, ticketid }) => {
     }, 500);
     return () => clearTimeout(delayDebounceFn);
   }, [searchParam, modalOpen]);
+
+  // Fora o admin: números das filas do usuário mais os que atendem a fila de
+  // destino (passar o atendimento para a TI pelo número da TI). O backend
+  // aplica a mesma regra.
+  const servesQueue = (w, queueId) =>
+    !!queueId && (w.queues || []).some((q) => q.id === queueId);
+  const visibleWhatsapps =
+    user.profile === "admin"
+      ? whatsapps
+      : whatsapps.filter(
+          (w) => canUseWhatsapp(w, user) || servesQueue(w, selectedQueue)
+        );
+
+  // Ao escolher a fila, sugere o número que atende essa fila: quem recebe o
+  // atendimento só consegue responder pelo número de uma fila dele.
+  useEffect(() => {
+    if (!selectedQueue || whatsapps.length === 0) return;
+    const current = whatsapps.find((w) => w.id === selectedWhatsapp);
+    if (current && servesQueue(current, selectedQueue)) return;
+    const queueConn = whatsapps.find((w) => servesQueue(w, selectedQueue));
+    if (queueConn) setSelectedWhatsapp(queueConn.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedQueue, whatsapps]);
+
+  // Seleção que não está mais na lista visível é descartada.
+  useEffect(() => {
+    if (
+      selectedWhatsapp !== "" &&
+      whatsapps.length > 0 &&
+      !visibleWhatsapps.some((w) => w.id === selectedWhatsapp)
+    ) {
+      setSelectedWhatsapp("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedWhatsapp, selectedQueue, whatsapps]);
 
   const handleClose = () => {
     onClose();
@@ -250,11 +286,11 @@ const TransferTicketModalCustom = ({ modalOpen, onClose, ticketid }) => {
                     return "Selecione uma Conexão"
                   }
                   const whatsapp = whatsapps.find(w => w.id === selectedWhatsapp)
-                  return whatsapp.name
+                  return whatsapp ? whatsapp.name : "Selecione uma Conexão"
                 }}
               >
-                {whatsapps?.length > 0 &&
-                  whatsapps.map((whatsapp, key) => (
+                {visibleWhatsapps.length > 0 &&
+                  visibleWhatsapps.map((whatsapp, key) => (
                     <MenuItem dense key={key} value={whatsapp.id}>
                       <ListItemText
                         primary={

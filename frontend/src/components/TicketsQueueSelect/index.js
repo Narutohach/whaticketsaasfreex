@@ -16,14 +16,23 @@ const TicketsQueueSelect = ({
 	};
 
 	return (
-		<div style={{ width: 120, marginTop: -4 }}>
-			<FormControl fullWidth margin="dense">
+		<div style={{ width: 118 }}>
+			<FormControl fullWidth size="small">
 				<Select
 					multiple
 					displayEmpty
 					variant="outlined"
 					value={selectedQueueIds}
 					onChange={handleChange}
+					sx={{
+						height: 36,
+						borderRadius: "10px",
+						fontSize: "0.82rem",
+						fontWeight: 500,
+						"& .MuiSelect-select": {
+							padding: "6px 28px 6px 10px",
+						},
+					}}
 					MenuProps={{
 						anchorOrigin: {
 							vertical: "bottom",
@@ -33,7 +42,6 @@ const TicketsQueueSelect = ({
 							vertical: "top",
 							horizontal: "left",
 						},
-						getContentAnchorEl: null,
 					}}
 					renderValue={() => i18n.t("ticketsQueueSelect.placeholder")}
 				>

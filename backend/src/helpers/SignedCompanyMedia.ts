@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import authConfig from "../config/auth";
 
-const TTL_MS = 15 * 60 * 1000;
+// 12 h: a conversa fica aberta horas na tela sem recarregar; com 15 min o
+// áudio/anexo passava a dar erro até recarregar a página.
+const TTL_MS = 12 * 60 * 60 * 1000;
 
 const normalizeMediaPath = (mediaPath: string): string | null => {
   const normalized = mediaPath.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -27,7 +29,11 @@ export const createSignedCompanyMediaUrl = (
   const expires = Date.now() + TTL_MS;
   const signature = signatureFor(companyId, normalizedPath, expires);
   const encodedPath = normalizedPath.split("/").map(encodeURIComponent).join("/");
-  const baseUrl = `${process.env.BACKEND_URL || "http://localhost:8080"}${process.env.PROXY_PORT ? `:${process.env.PROXY_PORT}` : ""}`;
+  // Só acrescenta PROXY_PORT se BACKEND_URL ainda não tiver porta (com as
+  // duas configuradas o link saía "host:8082:8082" e não abria).
+  const backendUrl = (process.env.BACKEND_URL || "http://localhost:8080").replace(/\/+$/, "");
+  const hasPort = /:\d+$/.test(backendUrl.replace(/^https?:\/\//, ""));
+  const baseUrl = `${backendUrl}${process.env.PROXY_PORT && !hasPort ? `:${process.env.PROXY_PORT}` : ""}`;
 
   return `${baseUrl}/public/company${companyId}/${encodedPath}?expires=${expires}&signature=${signature}`;
 };

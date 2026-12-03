@@ -14,6 +14,17 @@ const clearAuthentication = () => {
 	api.defaults.headers.Authorization = undefined;
 };
 
+/**
+ * Grava no navegador o que o tempo real (socket) precisa: token, companyId e
+ * userId. Chamado em toda renovação de sessão — não só no login — para que
+ * esses valores nunca fiquem faltando (ver useAuth).
+ */
+export const storeSession = (data) => {
+	if (data?.token) localStorage.setItem("token", JSON.stringify(data.token));
+	if (data?.user?.companyId) localStorage.setItem("companyId", data.user.companyId);
+	if (data?.user?.id) localStorage.setItem("userId", data.user.id);
+};
+
 // A instância é global: estes interceptors devem ser registrados uma única vez.
 api.interceptors.request.use(
 	config => {
@@ -36,7 +47,7 @@ api.interceptors.response.use(
 				if (!refreshPromise) {
 					refreshPromise = api.post("/auth/refresh_token")
 						.then(({ data }) => {
-							localStorage.setItem("token", JSON.stringify(data.token));
+							storeSession(data);
 							api.defaults.headers.Authorization = `Bearer ${data.token}`;
 						})
 						.finally(() => { refreshPromise = null; });

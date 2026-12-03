@@ -1,4 +1,10 @@
+import { pickGroupQueueId } from "../../helpers/GroupQueue";
+import { sanitizeUploadFileName, resolveInsideFolder } from "../../helpers/UploadSecurity";
+import { parseRating } from "../../helpers/RatingScale";
+import { contactJid, jidDigits } from "../../helpers/ContactJid";
+import { queueRoom } from "../../helpers/QueueRoom";
 import * as Sentry from "@sentry/node";
+import axios from "axios";
 import { writeFile } from "fs";
 import { head, isNil } from "lodash";
 import path, { join } from "path";
@@ -31,6 +37,8 @@ import {
 } from "microsoft-cognitiveservices-speech-sdk";
 import moment from "moment";
 import { ExecuteAIService } from "../AI/ExecuteAIService";
+import { AIProviderFactory } from "../AI/AIProviderFactory";
+import Prompt from "../../models/Prompt";
 import ResolveAIPrompt from "../../helpers/ResolveAIPrompt";
 import {
   recordInboundMessageReceived,
@@ -58,6 +66,15 @@ import User from "../../models/User";
 import UserRating from "../../models/UserRating";
 import { campaignQueue, parseToMilliseconds, randomValue } from "../../queues";
 import { logger } from "../../utils/logger";
+import Whatsapp from "../../models/Whatsapp";
+import {
+  getConnectionHealth,
+  recordDecryptFailure,
+  recordInboundActivity,
+  refreshConnectionHealth
+} from "../../helpers/ConnectionHealth";
+import emitWhatsappHealth from "../../helpers/EmitWhatsappHealth";
+import { runSerialByKey } from "../../helpers/SerialByKey";
 import VerifyCurrentSchedule from "../CompanyService/VerifyCurrentSchedule";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
 import CreateMessageService from "../MessageServices/CreateMessageService";
@@ -72,6 +89,8 @@ import { provider } from "./providers";
 import { SimpleObjectCache } from "../../helpers/simpleObjectCache";
 import SendWhatsAppMessage from "./SendWhatsAppMessage";
 import { getMessageOptions } from "./SendWhatsAppMedia";
+import { downloadMetaMedia, MESSAGE_ACK_FAILED } from "../Channels/MetaSocketAdapter";
+import { fetchMediaBuffer, safeFetch } from "../../helpers/SafeOutbound";
 
 import ffmpegPath from 'ffmpeg-static';
 ffmpeg.setFfmpegPath(ffmpegPath);
@@ -94,6 +113,8 @@ interface IMe {
   name: string;
   id: string;
   isLid?: boolean;
+  // Dígitos do LID quando a conversa veio por LID.
+  lid?: string;
 }
 
 interface IMessage {
@@ -149,7 +170,7 @@ const contactsArrayMessageGet = (msg: any,) => {
   return finalContacts
 }
 
-const getTypeMessage = (msg: proto.IWebMessageInfo): string => {
+export const getTypeMessage = (msg: proto.IWebMessageInfo): string => {
   return getContentType(msg.message);
 };
 
@@ -290,7 +311,7 @@ export const sendMessageImage = async (
   let sentMessage
   try {
     sentMessage = await wbot.sendMessage(
-      `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+      contactJid(contact, ticket.isGroup),
       {
         image: url ? { url } : fs.readFileSync(`public/temp/${caption}-${makeid(10)}`),
         fileName: caption,
@@ -300,7 +321,7 @@ export const sendMessageImage = async (
     );
   } catch (error) {
     sentMessage = await wbot.sendMessage(
-      `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+      contactJid(contact, ticket.isGroup),
       {
         text: formatBody('Não consegui enviar o PDF, tente novamente!', contact)
       }
@@ -320,7 +341,7 @@ export const sendMessageLink = async (
   let sentMessage
   try {
     sentMessage = await wbot.sendMessage(
-      `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, {
+      contactJid(contact, ticket.isGroup), {
       document: url ? { url } : fs.readFileSync(`public/temp/${caption}-${makeid(10)}`),
       fileName: caption,
       caption: caption,
@@ -329,7 +350,7 @@ export const sendMessageLink = async (
     );
   } catch (error) {
     sentMessage = await wbot.sendMessage(
-      `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, {
+      contactJid(contact, ticket.isGroup), {
       text: formatBody('Não consegui enviar o PDF, tente novamente!', contact)
     }
     );
@@ -491,6 +512,33 @@ const getContactMessage = async (msg: proto.IWebMessageInfo, wbot: Session) => {
   // the device (accepted by the server, single check, never delivered).
   const isLid = msg.key.remoteJid.includes("@lid");
   const rawNumber = msg.key.remoteJid.replace(/\D/g, "");
+  // Por LID, o telefone real vem em key.senderPn (Baileys 6.7+). Sem isso o
+  // LID virava o "número" do contato — e mensagens montadas a partir dele
+  // (agendamentos, etc.) iam para um endereço que não existe.
+  const senderPn = (msg.key as { senderPn?: string }).senderPn;
+  const phoneJid =
+    isLid && senderPn && senderPn.includes("@s.whatsapp.net") ? senderPn : null;
+  if (isGroup) {
+    // Participante de grupo também pode vir por LID; o telefone vem em
+    // key.participantPn. Sem isso o LID virava o "número" do participante
+    // (ex.: +254854903644314 na tela de Contatos).
+    const senderJid = getSenderMessage(msg, wbot);
+    const participantIsLid = !!senderJid && senderJid.includes("@lid");
+    const participantPn = (msg.key as { participantPn?: string }).participantPn;
+    const participantPhone =
+      participantIsLid && participantPn && participantPn.includes("@s.whatsapp.net")
+        ? participantPn
+        : null;
+    return {
+      id: participantPhone || senderJid,
+      name: msg.pushName,
+      // Com o telefone conhecido, o privado continua pelo telefone; só sem
+      // ele o contato fica alcançável apenas por <lid>@lid.
+      isLid: participantIsLid && !participantPhone,
+      lid: participantIsLid ? jidDigits(senderJid) : undefined
+    };
+  }
+
   return isGroup
     ? {
       id: getSenderMessage(msg, wbot),
@@ -498,32 +546,18 @@ const getContactMessage = async (msg: proto.IWebMessageInfo, wbot: Session) => {
       isLid: false
     }
     : {
-      id: msg.key.remoteJid,
-      name: msg.key.fromMe ? rawNumber : msg.pushName,
-      isLid
+      id: phoneJid || msg.key.remoteJid,
+      name: msg.key.fromMe ? (phoneJid ? jidDigits(phoneJid) : rawNumber) : msg.pushName,
+      isLid,
+      lid: isLid ? rawNumber : undefined
     };
 };
 
 const downloadMedia = async (msg: proto.IWebMessageInfo) => {
 
-  let buffer
-  try {
-    buffer = await downloadMediaMessage(
-      msg,
-      'buffer',
-      {}
-    )
-  } catch (err) {
-
-
-    console.error('Erro ao baixar mídia:', err);
-
-    // Trate o erro de acordo com as suas necessidades
-  }
-
   let filename = msg.message?.documentMessage?.fileName || "";
 
-  const mineType =
+  const mineType: any =
     msg.message?.imageMessage ||
     msg.message?.audioMessage ||
     msg.message?.videoMessage ||
@@ -533,13 +567,57 @@ const downloadMedia = async (msg: proto.IWebMessageInfo) => {
     msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage ||
     msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage;
 
-  if (!mineType)
+  // Mensagens de mídia de uma conexão fake (Simulador) não passam pelo
+  // Baileys de verdade — `__fakeMediaUrl` (ver buildFakeSentMessage em
+  // libs/wbot.ts) carrega a URL crua em vez de uma proto criptografada, então
+  // `downloadMediaMessage` não tem o que decodificar. Baixamos a URL direto
+  // por HTTP nesse caso; conexões reais seguem pelo caminho normal.
+  let buffer;
+  try {
+    // Conexão da Cloud API oficial: a mídia vem só com id (ou com o buffer
+    // recém-enviado, no eco de mensagens nossas) — ver MetaSocketAdapter.
+    const metaMedia = await downloadMetaMedia(mineType);
+    if (metaMedia) {
+      buffer = metaMedia.buffer;
+      if (metaMedia.mimetype) {
+        mineType.mimetype = metaMedia.mimetype;
+      }
+    } else if (mineType?.__fakeMediaUrl) {
+      // URL vem de nó do Flow Builder (controlado pelo cliente): mesmo
+      // bloqueio de SSRF do envio real.
+      const fetched = await fetchMediaBuffer(String(mineType.__fakeMediaUrl));
+      buffer = fetched.buffer;
+      if (fetched.mimetype) {
+        mineType.mimetype = fetched.mimetype;
+      }
+    } else {
+      buffer = await downloadMediaMessage(
+        msg,
+        'buffer',
+        {}
+      )
+    }
+  } catch (err) {
+
+
+    console.error('Erro ao baixar mídia:', err);
+
+    // Trate o erro de acordo com as suas necessidades
+  }
+
+  // Antes era um "if (!mineType)" solto, sem corpo: ele engolia o bloco
+  // abaixo, e o nome só era tratado quando NÃO havia mídia — para mídia de
+  // verdade o nome original do remetente ia direto para o disco (arquivos de
+  // mesmo nome se sobrescreviam).
+  if (!mineType) return null;
 
   if (!filename) {
     const ext = mineType.mimetype.split("/")[1].split(";")[0];
     filename = `${new Date().getTime()}.${ext}`;
   } else {
-    filename = `${new Date().getTime()}_${filename}`;
+    // O nome vem de quem enviou a mensagem (qualquer pessoa de fora): sem
+    // limpar, "../../x" gravava fora da pasta da empresa.
+    filename = `${new Date().getTime()}_${sanitizeUploadFileName(filename)}`;
   }
 
   const media = {
@@ -559,7 +637,14 @@ const verifyContact = async (
 ): Promise<Contact> => {
   let profilePicUrl: string;
   try {
-    profilePicUrl = await wbot.profilePictureUrl(msgContact.id);
+    // Consulta ao WhatsApp a cada mensagem: sem limite de tempo, uma
+    // resposta lenta segurava a mensagem antes de aparecer na conversa.
+    profilePicUrl = await Promise.race([
+      wbot.profilePictureUrl(msgContact.id),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error("profile-pic-timeout")), 4000)
+      )
+    ]);
   } catch (e) {
     Sentry.captureException(e);
     profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
@@ -571,6 +656,7 @@ const verifyContact = async (
     profilePicUrl,
     isGroup: msgContact.id.includes("g.us"),
     isLid: !!msgContact.isLid,
+    lid: msgContact.lid || null,
     companyId,
     whatsappId: wbot.id
   };
@@ -704,96 +790,105 @@ const handleOpenAi = async (
     "public"
   );
 
-  if (msg.message?.conversation || msg.message?.extendedTextMessage?.text) {
-    const aiResult = await ExecuteAIService({
-      prompt,
-      ticket,
-      contact,
-      incomingText: bodyMessage || ""
+  const isText = !!(msg.message?.conversation || msg.message?.extendedTextMessage?.text);
+  const isAudio = !!msg.message?.audioMessage;
+  if (!isText && !isAudio) return;
+
+  let incomingText = bodyMessage || "";
+  if (isAudio) {
+    // Antes a IA recebia o texto fixo "[Mensagem de Áudio]" — nunca o que o
+    // cliente falou. Agora o áudio salvo (verifyMediaMessage) é transcrito
+    // pelo próprio provider do prompt (Whisper na OpenAI, inline no Gemini).
+    incomingText = await transcribeIncomingAudio(prompt, ticket, mediaSent, publicFolder);
+  }
+
+  const aiResult = await ExecuteAIService({
+    prompt,
+    ticket,
+    contact,
+    incomingText
+  });
+
+  const response = aiResult.replyText;
+
+  if (aiResult.action === "transfer_queue" && aiResult.queueId) {
+    await transferQueue(aiResult.queueId, ticket, contact);
+  } else if (aiResult.action === "close_ticket") {
+    // UpdateTicketService (e não ticket.update direto) para emitir os eventos
+    // de Socket.IO: antes o ticket fechava no banco mas continuava aberto na
+    // tela dos atendentes até recarregarem a página.
+    await UpdateTicketService({
+      ticketData: { status: "closed" },
+      ticketId: ticket.id,
+      companyId: ticket.companyId
     });
+  }
 
-    let response = aiResult.replyText;
+  if (!response) return;
 
-    if (aiResult.action === "transfer_queue" && aiResult.queueId) {
-      await transferQueue(aiResult.queueId, ticket, contact);
-    } else if (aiResult.action === "close_ticket") {
-      await ticket.update({ status: "closed" });
-    }
-
-    if (prompt.voice === "texto") {
-      const sentMessage = await sendBotMessage(wbot, msg.key.remoteJid!, {
-        text: response!
-      });
-      await verifyMessage(sentMessage!, ticket, contact);
-    } else {
-      const fileNameWithOutExtension = `${ticket.id}_${Date.now()}`;
-      convertTextToSpeechAndSaveToFile(
-        keepOnlySpecifiedChars(response!),
-        `${publicFolder}/${fileNameWithOutExtension}`,
-        prompt.voiceKey,
-        prompt.voiceRegion,
-        prompt.voice,
-        "mp3"
-      ).then(async () => {
-        try {
-          const sendMessage = await wbot.sendMessage(msg.key.remoteJid!, {
-            audio: { url: `${publicFolder}/${fileNameWithOutExtension}.mp3` },
-            mimetype: "audio/mpeg",
-            ptt: true
-          });
-          await verifyMediaMessage(sendMessage!, ticket, contact);
-          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.mp3`);
-          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.wav`);
-        } catch (error) {
-          console.log(`Erro para responder com audio: ${error}`);
-        }
-      });
-    }
-  } else if (msg.message?.audioMessage) {
-    const aiResult = await ExecuteAIService({
-      prompt,
-      ticket,
-      contact,
-      incomingText: "[Mensagem de Áudio]"
+  if (prompt.voice === "texto") {
+    const sentMessage = await sendBotMessage(wbot, msg.key.remoteJid!, {
+      text: response
     });
+    await verifyMessage(sentMessage!, ticket, contact);
+  } else {
+    const fileNameWithOutExtension = `${ticket.id}_${Date.now()}`;
+    convertTextToSpeechAndSaveToFile(
+      keepOnlySpecifiedChars(response),
+      `${publicFolder}/${fileNameWithOutExtension}`,
+      prompt.voiceKey,
+      prompt.voiceRegion,
+      prompt.voice,
+      "mp3"
+    ).then(async () => {
+      try {
+        const sendMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+          audio: { url: `${publicFolder}/${fileNameWithOutExtension}.mp3` },
+          mimetype: "audio/mpeg",
+          ptt: true
+        });
+        await verifyMediaMessage(sendMessage!, ticket, contact);
+        deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.mp3`);
+        deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.wav`);
+      } catch (error) {
+        console.log(`Erro para responder com audio: ${error}`);
+      }
+    });
+  }
+};
 
-    let response = aiResult.replyText;
+const AUDIO_FALLBACK_TEXT = "[Mensagem de Áudio]";
 
-    if (aiResult.action === "transfer_queue" && aiResult.queueId) {
-      await transferQueue(aiResult.queueId, ticket, contact);
-    } else if (aiResult.action === "close_ticket") {
-      await ticket.update({ status: "closed" });
-    }
+const transcribeIncomingAudio = async (
+  prompt: Prompt,
+  ticket: Ticket,
+  mediaSent: Message | undefined,
+  publicFolder: string
+): Promise<string> => {
+  const fileName = mediaSent?.getDataValue("mediaUrl");
+  if (!fileName) return AUDIO_FALLBACK_TEXT;
 
-    if (prompt.voice === "texto") {
-      const sentMessage = await sendBotMessage(wbot, msg.key.remoteJid!, {
-        text: response!
-      });
-      await verifyMessage(sentMessage!, ticket, contact);
-    } else {
-      const fileNameWithOutExtension = `${ticket.id}_${Date.now()}`;
-      convertTextToSpeechAndSaveToFile(
-        keepOnlySpecifiedChars(response!),
-        `${publicFolder}/${fileNameWithOutExtension}`,
-        prompt.voiceKey,
-        prompt.voiceRegion,
-        prompt.voice,
-        "mp3"
-      ).then(async () => {
-        try {
-          const sendMessage = await wbot.sendMessage(msg.key.remoteJid!, {
-            audio: { url: `${publicFolder}/${fileNameWithOutExtension}.mp3` },
-            mimetype: "audio/mpeg",
-            ptt: true
-          });
-          await verifyMediaMessage(sendMessage!, ticket, contact);
-          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.mp3`);
-          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.wav`);
-        } catch (error) {
-          console.log(`Erro para responder com audio: ${error}`);
-        }
-      });
-    }
+  const filePath = path.resolve(publicFolder, `company${ticket.companyId}`, fileName);
+  if (!fs.existsSync(filePath)) return AUDIO_FALLBACK_TEXT;
+
+  try {
+    const provider = AIProviderFactory.create({
+      provider: prompt.provider || "openai",
+      apiKey: prompt.apiKey,
+      model: prompt.model || undefined
+    });
+    if (!provider.transcribeAudio) return AUDIO_FALLBACK_TEXT;
+    // OpenAI: modelo de transcrição próprio (o do prompt é de chat).
+    const text =
+      provider.name === "openai"
+        ? await provider.transcribeAudio(filePath, "whisper-1")
+        : await provider.transcribeAudio(filePath);
+    if (!text) return AUDIO_FALLBACK_TEXT;
+    logger.info(`IA: áudio do ticket ${ticket.id} transcrito (${text.length} caracteres)`);
+    return `[Áudio transcrito] ${text}`;
+  } catch (err: any) {
+    logger.warn(`IA: falha ao transcrever áudio do ticket ${ticket.id}: ${err?.message || err}`);
+    return AUDIO_FALLBACK_TEXT;
   }
 };
 
@@ -811,7 +906,7 @@ const transferQueue = async (
 };
 
 
-const verifyMediaMessage = async (
+export const verifyMediaMessage = async (
   msg: proto.IWebMessageInfo,
   ticket: Ticket,
   contact: Contact
@@ -829,43 +924,42 @@ const verifyMediaMessage = async (
     media.filename = `${new Date().getTime()}.${ext}`;
   }
 
+  // Só aponta a mensagem para o arquivo se ele foi gravado de verdade.
+  // Antes, uma falha de gravação ia só para o log e a mensagem era salva
+  // mesmo assim, com um anexo que não abre.
+  let mediaSaved = false;
   try {
-
-    const folder = `public/company${ticket.companyId}`;
-    if (!fs.existsSync(folder)) {
-      fs.mkdirSync(folder);
-      fs.chmodSync(folder, 0o777)
+    const mediaRoot = path.resolve(__dirname, "..", "..", "..", "public");
+    const companyFolder = resolveInsideFolder(mediaRoot, `company${ticket.companyId}`);
+    if (!fs.existsSync(companyFolder)) {
+      fs.mkdirSync(companyFolder, { recursive: true });
+      fs.chmodSync(companyFolder, 0o755);
     }
+    // Segunda trava: o caminho final tem que ficar dentro da pasta da empresa.
+    const filePath = resolveInsideFolder(companyFolder, media.filename);
 
-    await writeFileAsync(
-      join(__dirname, "..", "..", "..", folder, media.filename),
-      media.data,
-      "base64"
-    );
+    await writeFileAsync(filePath, media.data, "base64");
+    mediaSaved = true;
 
-    await new Promise<void>((resolve, reject) => {
-      if (media.filename.includes('.ogg')) {
-      ffmpeg(folder + '/' + media.filename)
-        .toFormat('mp3')
-        .save((folder + '/' + media.filename).replace('.ogg', '.mp3'))
-        .on('end', () => {
-          logger.info('Conversão concluída!');
-          resolve();
-        })
-        .on('error', (err) => {
-          logger.error('Erro durante a conversão:', err);
-          reject(err);
-        });
-      } else {
-          logger.info('Não é necessário converter o arquivo. Não é formato OGG.');
-          resolve(); // Resolve immediately since no conversion is needed.
-      }
-    });
-
-
+    // Cópia em MP3 do áudio OGG (o player do iPhone não toca OGG). Roda em
+    // segundo plano: antes a mensagem só aparecia na conversa depois da
+    // conversão terminar (atraso a cada áudio). Falhar aqui não invalida a
+    // mídia já gravada.
+    if (media.filename.endsWith(".ogg")) {
+      void new Promise<void>(resolve => {
+        ffmpeg(filePath)
+          .toFormat("mp3")
+          .save(filePath.replace(/\.ogg$/, ".mp3"))
+          .on("end", () => resolve())
+          .on("error", err => {
+            logger.warn(`Conversão do áudio para MP3 falhou: ${err?.message}`);
+            resolve();
+          });
+      });
+    }
   } catch (err) {
     Sentry.captureException(err);
-    logger.error(err);
+    logger.error(`Não foi possível gravar a mídia recebida (ticket ${ticket.id}): ${err}`);
   }
 
   const body = getBodyMessage(msg);
@@ -875,11 +969,15 @@ const verifyMediaMessage = async (
     id: msg.key.id,
     ticketId: ticket.id,
     contactId: msg.key.fromMe ? undefined : contact.id,
-    body: body ? formatBody(body, ticket.contact) : media.filename,
+    body: body
+      ? formatBody(body, ticket.contact)
+      : mediaSaved
+        ? media.filename
+        : "⚠️ Mídia recebida, mas não foi possível salvar o arquivo.",
     fromMe: msg.key.fromMe,
     read: msg.key.fromMe,
-    mediaUrl: media.filename,
-    mediaType: media.mimetype.split("/")[0],
+    mediaUrl: mediaSaved ? media.filename : null,
+    mediaType: mediaSaved ? media.mimetype.split("/")[0] : "conversation",
     quotedMsgId: quotedMsg?.id,
     ack: msg.status,
     remoteJid: msg.key.remoteJid,
@@ -897,7 +995,18 @@ const verifyMediaMessage = async (
   });
 
 
-  if (!msg.key.fromMe && ticket.status === "closed") {
+  // "nps" = aguardando avaliação. Chegou mensagem que não é a nota (a nota é
+  // tratada antes, em handleRating): vira conversa nova em "Aguardando" e a
+  // avaliação pendente é dada por encerrada, para um número enviado depois
+  // não ser confundido com nota.
+  if (!msg.key.fromMe && ticket.status === "nps") {
+    await TicketTraking.update(
+      { finishedAt: moment().toDate(), rated: false },
+      { where: { ticketId: ticket.id, finishedAt: null } }
+    );
+  }
+
+  if (!msg.key.fromMe && (ticket.status === "closed" || ticket.status === "nps")) {
     await ticket.update({ status: "pending" });
     await ticket.reload({
       include: [
@@ -908,7 +1017,7 @@ const verifyMediaMessage = async (
     });
 
     io.to(`company-${ticket.companyId}-closed`)
-      .to(`queue-${ticket.queueId}-closed`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, "closed"))
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "delete",
         ticket,
@@ -916,7 +1025,7 @@ const verifyMediaMessage = async (
       });
 
     io.to(`company-${ticket.companyId}-${ticket.status}`)
-      .to(`queue-${ticket.queueId}-${ticket.status}`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
       .to(ticket.id.toString())
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "update",
@@ -977,7 +1086,18 @@ export const verifyMessage = async (
 
   await CreateMessageService({ messageData, companyId: ticket.companyId });
 
-  if (!msg.key.fromMe && ticket.status === "closed") {
+  // "nps" = aguardando avaliação. Chegou mensagem que não é a nota (a nota é
+  // tratada antes, em handleRating): vira conversa nova em "Aguardando" e a
+  // avaliação pendente é dada por encerrada, para um número enviado depois
+  // não ser confundido com nota.
+  if (!msg.key.fromMe && ticket.status === "nps") {
+    await TicketTraking.update(
+      { finishedAt: moment().toDate(), rated: false },
+      { where: { ticketId: ticket.id, finishedAt: null } }
+    );
+  }
+
+  if (!msg.key.fromMe && (ticket.status === "closed" || ticket.status === "nps")) {
     await ticket.update({ status: "pending" });
     await ticket.reload({
       include: [
@@ -988,7 +1108,7 @@ export const verifyMessage = async (
     });
 
     io.to(`company-${ticket.companyId}-closed`)
-      .to(`queue-${ticket.queueId}-closed`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, "closed"))
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "delete",
         ticket,
@@ -996,7 +1116,7 @@ export const verifyMessage = async (
       });
 
     io.to(`company-${ticket.companyId}-${ticket.status}`)
-      .to(`queue-${ticket.queueId}-${ticket.status}`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "update",
         ticket,
@@ -1080,12 +1200,12 @@ const verifyQueue = async (
       }
     });
 
-    if (greetingMessage.length > 1 && sendGreetingMessageOneQueues?.value === "enabled") {
+    if (greetingMessage?.length > 1 && sendGreetingMessageOneQueues?.value === "enabled") {
       const body = formatBody(`${greetingMessage}`, contact);
 
       await sendBotMessage(
         wbot,
-        `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+        contactJid(contact, ticket.isGroup),
         {
           text: body
         }
@@ -1093,6 +1213,22 @@ const verifyQueue = async (
     }
 
     const firstQueue = head(queues);
+
+    // Com uma fila só não existe menu, então a saudação da própria fila nunca
+    // era enviada (ela só saía ao escolher a opção no menu de 2+ filas).
+    // Preenchida na fila, ela é enviada na entrada do cliente — independe da
+    // opção "Enviar saudação quando houver somente 1 fila", que continua
+    // valendo só para a saudação da conexão.
+    if (!msg.key.fromMe && firstQueue?.greetingMessage?.trim()) {
+      const sentQueueGreeting = await sendBotMessage(
+        wbot,
+        contactJid(contact, ticket.isGroup),
+        {
+          text: formatBody(`‎${firstQueue.greetingMessage}`, contact)
+        }
+      );
+      await verifyMessage(sentQueueGreeting, ticket, contact);
+    }
 
     let chatbot = false;
 
@@ -1208,7 +1344,7 @@ const verifyQueue = async (
     if (!lastMsg?.msg || getBodyMessage(msg).includes('#') || textMessage.text === 'concluido' || lastMsg.msg !== textMessage.text && !lastMsg.invalid_option) {
       const sendMsg = await sendBotMessage(
         wbot,
-        `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+        contactJid(contact, ticket.isGroup),
         textMessage
       );
       lastMsg ?? (lastMsg = {});
@@ -1221,7 +1357,7 @@ const verifyQueue = async (
       textMessage.text = invalidOption
       const sendMsg = await sendBotMessage(
         wbot,
-        `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+        contactJid(contact, ticket.isGroup),
         textMessage
       );
       lastMsg ?? (lastMsg = {});
@@ -1275,7 +1411,7 @@ if (choosenQueue.options.length === 0) {
         // Envia a mensagem
         const sentMessage = await sendBotMessage(
           wbot,
-          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, {
+          contactJid(contact, ticket.isGroup), {
           text: body,
         });
 
@@ -1293,7 +1429,7 @@ if (choosenQueue.options.length === 0) {
         const finalizationMessage = "Seu ticket foi finalizado porque estamos *Offline* no momento.";
         await sendBotMessage(
           wbot,
-          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, {
+          contactJid(contact, ticket.isGroup), {
           text: finalizationMessage,
         });
       }
@@ -1354,7 +1490,7 @@ if (choosenQueue.options.length === 0) {
       if (choosenQueue.greetingMessage) {
         const sentMessage = await sendBotMessage(
           wbot,
-          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, {
+          contactJid(contact, ticket.isGroup), {
           text: body,
         });
         await verifyMessage(sentMessage, ticket, contact);
@@ -1365,7 +1501,7 @@ if (choosenQueue.options.length === 0) {
 
         const optionsMsg = await getMessageOptions(choosenQueue.mediaName, filePath, null, ticket.companyId.toString());
 
-        let sentMessage = await wbot.sendMessage(`${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, { ...optionsMsg });
+        let sentMessage = await wbot.sendMessage(contactJid(ticket.contact, ticket.isGroup), { ...optionsMsg });
 
         await verifyMediaMessage(sentMessage, ticket, contact);
       }
@@ -1470,7 +1606,7 @@ export const handleRating = async (
   });
 
   io.to(`company-${ticket.companyId}-open`)
-    .to(`queue-${ticket.queueId}-open`)
+    .to(queueRoom(ticket.companyId, ticket.queueId, "open"))
     .emit(`company-${ticket.companyId}-ticket`, {
       action: "delete",
       ticket,
@@ -1478,7 +1614,7 @@ export const handleRating = async (
     });
 
   io.to(`company-${ticket.companyId}-${ticket.status}`)
-    .to(`queue-${ticket.queueId}-${ticket.status}`)
+    .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
     .to(ticket.id.toString())
     .emit(`company-${ticket.companyId}-ticket`, {
       action: "update",
@@ -1597,7 +1733,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
     //   };
 
     //   const sendMsg = await wbot.sendMessage(
-    //     `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+    //     contactJid(ticket.contact, ticket.isGroup),
     //     listMessage
     //   );
 
@@ -1627,7 +1763,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
       const sendMsg = await sendBotMessage(
         wbot,
-        `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+        contactJid(ticket.contact, ticket.isGroup),
         buttonMessage
       );
 
@@ -1649,7 +1785,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
       const sendMsg = await sendBotMessage(
         wbot,
-        `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+        contactJid(ticket.contact, ticket.isGroup),
         textMessage
       );
 
@@ -1688,7 +1824,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
 	const sendMsg = await sendBotMessage(
 	  wbot,
-	  `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+	  contactJid(ticket.contact, ticket.isGroup),
 	  textMessage
 	);
 
@@ -1700,7 +1836,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
               const optionsMsg = await getMessageOptions(currentOption.mediaName, filePath, textMessage.text, ticket.companyId.toString());
 
-          let sentMessage = await wbot.sendMessage(`${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, { ...optionsMsg });
+          let sentMessage = await wbot.sendMessage(contactJid(ticket.contact, ticket.isGroup), { ...optionsMsg });
 
           await verifyMediaMessage(sentMessage, ticket, ticket.contact);
         }
@@ -1752,7 +1888,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
         const sendMsg = await sendBotMessage(
           wbot,
-          `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          contactJid(ticket.contact, ticket.isGroup),
           listMessage
         );
 
@@ -1782,7 +1918,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
         const sendMsg = await sendBotMessage(
           wbot,
-          `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          contactJid(ticket.contact, ticket.isGroup),
           buttonMessage
         );
 
@@ -1804,7 +1940,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
         const sendMsg = await sendBotMessage(
           wbot,
-          `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          contactJid(ticket.contact, ticket.isGroup),
           textMessage
         );
 
@@ -1816,7 +1952,7 @@ const handleChartbot = async (ticket: Ticket, msg: WAMessage, wbot: Session, don
 
               const optionsMsg = await getMessageOptions(currentOption.mediaName, filePath, textMessage.text, ticket.companyId.toString());
 
-          let sentMessage = await wbot.sendMessage(`${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`, { ...optionsMsg });
+          let sentMessage = await wbot.sendMessage(contactJid(ticket.contact, ticket.isGroup), { ...optionsMsg });
 
           await verifyMediaMessage(sentMessage, ticket, ticket.contact);
         }
@@ -1851,25 +1987,27 @@ export const handleMessageIntegration = async (
 
   if (queueIntegration.type === "n8n" || queueIntegration.type === "webhook") {
     if (queueIntegration?.urlN8N) {
-      const options = {
+      // URL configurada pelo cliente do SaaS: safeFetch bloqueia hosts internos
+      // (libere n8n interno em OUTBOUND_ALLOWED_HOSTS). Antes, o `throw` dentro
+      // do callback do `request` virava exceção não tratada e podia derrubar o
+      // processo sempre que o webhook falhava. Disparo continua sem aguardar.
+      safeFetch(queueIntegration.urlN8N, {
         method: "POST",
-        url: queueIntegration?.urlN8N,
-        headers: {
-          "Content-Type": "application/json"
-        },
-        json: msg
-      };
-      try {
-        request(options, function (error, response) {
-          if (error) {
-            throw new Error(error);
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(msg)
+      })
+        .then(response => {
+          if (!response.ok) {
+            logger.warn(
+              `Integração ${queueIntegration.id} (${queueIntegration.type}) respondeu ${response.status}`
+            );
           }
-          else {
-          }
+        })
+        .catch(err => {
+          logger.warn(
+            `Integração ${queueIntegration.id} (${queueIntegration.type}) falhou: ${err?.message || err}`
+          );
         });
-      } catch (error) {
-        throw new Error(error);
-      }
     }
 
   } else if (queueIntegration.type === "typebot") {
@@ -1976,6 +2114,19 @@ const handleMessage = async (
 
     const ticket = await FindOrCreateTicketService(contact, wbot.id!, unreadMessages, companyId, groupContact);
 
+    // Grupo não passa pela escolha de fila (verifyQueue ignora grupos), então
+    // o atendimento ficava sem fila — e atendimento sem fila aparece para
+    // todo mundo, inclusive quem atende outras conexões. Coloca o grupo na
+    // fila da conexão por onde ele chegou.
+    // Mesma coisa quando a conversa é iniciada pelo próprio celular da
+    // conexão (mensagem nossa, fromMe): a escolha de fila só roda para
+    // mensagem do cliente, e o atendimento ficava sem fila — o atendente não
+    // conseguia mais abri-lo. Mensagem do cliente continua passando pelo
+    // verifyQueue (que também envia a saudação).
+    if ((isGroup || msg.key.fromMe) && !ticket.queueId && whatsapp?.queues?.length) {
+      await ticket.update({ queueId: pickGroupQueueId(whatsapp.queues) });
+    }
+
     // Fluxo visual (HactoFlow): se este ticket já tem uma sessão de fluxo em
     // andamento (esperando resposta ou entre passos), ela tem prioridade
     // sobre toda a lógica de fila/IA/integração abaixo — o fluxo é quem
@@ -2047,13 +2198,14 @@ const handleMessage = async (
         // }
         // // dev Ricardo
 
+        const rating = parseRating(bodyMessage);
         if (
           ticketTraking !== null &&
-          isNumeric(bodyMessage) &&
+          rating !== null &&
           verifyRating(ticketTraking)
         ) {
           await handleRating(
-            parseFloat(bodyMessage),
+            rating,
             ticket,
             ticketTraking,
             contact
@@ -2112,8 +2264,7 @@ const handleMessage = async (
             async () => {
               await sendBotMessage(
                 wbot,
-                `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"
-                }`,
+                contactJid(ticket.contact, ticket.isGroup),
                 {
                   text: body
                 }
@@ -2168,8 +2319,7 @@ const handleMessage = async (
                 async () => {
                   await sendBotMessage(
                     wbot,
-                    `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"
-                    }`,
+                    contactJid(ticket.contact, ticket.isGroup),
                     {
                       text: body
                     }
@@ -2315,8 +2465,7 @@ const handleMessage = async (
               async () => {
                 await sendBotMessage(
                   wbot,
-                  `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"
-                  }`,
+                  contactJid(ticket.contact, ticket.isGroup),
                   {
                     text: body
                   }
@@ -2347,7 +2496,12 @@ const handleMessage = async (
         order: [["createdAt", "DESC"]]
       });
 
-      if (lastMessage && lastMessage.body.includes(whatsapp.greetingMessage)) {
+      if (
+        whatsapp.greetingMessage &&
+        lastMessage?.body?.includes(
+          formatBody(whatsapp.greetingMessage, ticket.contact)
+        )
+      ) {
         return;
       }
 
@@ -2357,10 +2511,9 @@ const handleMessage = async (
           async () => {
             await sendBotMessage(
               wbot,
-              `${ticket.contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"
-              }`,
+              contactJid(ticket.contact, ticket.isGroup),
               {
-                text: whatsapp.greetingMessage
+                text: formatBody(whatsapp.greetingMessage, ticket.contact)
               }
             );
           },
@@ -2413,7 +2566,18 @@ const handleMsgAck = async (
     });
 
     if (!messageToUpdate) return;
-    await messageToUpdate.update({ ack: chat });
+
+    // Falha de entrega é definitiva: um "sent" atrasado (webhooks chegam fora
+    // de ordem) não pode voltar a mensagem para "enviada". Só entregue/lida,
+    // que provam a entrega, sobrescrevem.
+    if (messageToUpdate.ack === MESSAGE_ACK_FAILED && (chat ?? 0) < 3) return;
+
+    const deliveryError = (msg as any)?.update?.deliveryError;
+    await messageToUpdate.update(
+      chat === MESSAGE_ACK_FAILED
+        ? { ack: chat, deliveryError: deliveryError || "Mensagem não entregue." }
+        : { ack: chat, deliveryError: null }
+    );
     io.to(messageToUpdate.ticketId.toString()).emit(
       `company-${messageToUpdate.companyId}-appMessage`,
       {
@@ -2477,7 +2641,7 @@ const verifyCampaignMessageAndCloseTicket = async (
     await ticket.update({ status: "closed" });
 
     io.to(`company-${ticket.companyId}-open`)
-      .to(`queue-${ticket.queueId}-open`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, "open"))
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "delete",
         ticket,
@@ -2485,7 +2649,7 @@ const verifyCampaignMessageAndCloseTicket = async (
       });
 
     io.to(`company-${ticket.companyId}-${ticket.status}`)
-      .to(`queue-${ticket.queueId}-${ticket.status}`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
       .to(ticket.id.toString())
       .emit(`company-${ticket.companyId}-ticket`, {
         action: "update",
@@ -2493,6 +2657,47 @@ const verifyCampaignMessageAndCloseTicket = async (
         ticketId: ticket.id,
       });
   }
+};
+
+/**
+ * Alimenta o alerta de saúde da conexão (helpers/ConnectionHealth) com o que
+ * chega ANTES do filtro: mensagem de cliente que não descriptografa chega como
+ * stub CIPHERTEXT e seria descartada sem deixar rastro.
+ */
+const noteInboundForHealth = (
+  messages: WAMessage[],
+  wbot: Session,
+  companyId: number
+): void => {
+  const whatsappId = wbot.id;
+  if (!whatsappId) return;
+  let sawDecryptFailure = false;
+  messages.forEach(msg => {
+    const jid = msg.key?.remoteJid || "";
+    if (msg.key?.fromMe || !jid || jid === "status@broadcast") return;
+    const unreadable = msg.messageStubType === WAMessageStubType.CIPHERTEXT;
+    recordInboundActivity(whatsappId, Date.now(), !unreadable);
+    if (unreadable) {
+      recordDecryptFailure(whatsappId);
+      sawDecryptFailure = true;
+    }
+  });
+  // Só reavalia na hora quando pode mudar algo: já está em alerta (e pode ter
+  // voltado ao normal) ou houve falha de descriptografia. O resto fica para o
+  // cron — evita duas consultas a cada mensagem recebida.
+  if (!sawDecryptFailure && getConnectionHealth(whatsappId).status === "ok") return;
+  // Estado mudou (ex.: voltou a receber, ou começou a falhar a
+  // descriptografia): avisa o painel na hora, sem esperar o cron.
+  void (async () => {
+    try {
+      const whatsapp = await Whatsapp.findByPk(whatsappId);
+      if (whatsapp && (await refreshConnectionHealth(whatsapp))) {
+        emitWhatsappHealth(whatsapp, companyId);
+      }
+    } catch (err: any) {
+      logger.warn(`Falha ao atualizar saúde da conexão ${whatsappId}: ${err?.message}`);
+    }
+  })();
 };
 
 const filterMessages = (msg: WAMessage): boolean => {
@@ -2531,6 +2736,7 @@ const wbotMessageListener = async (wbot: Session, companyId: number): Promise<vo
      * é sobre não perder, não sobre deduplicar.
      */
     wbot.ev.on("messages.upsert", async (messageUpsert: ImessageUpsert) => {
+      noteInboundForHealth(messageUpsert.messages, wbot, companyId);
       const messages = messageUpsert.messages.filter(filterMessages);
 
       if (!messages?.length) return;
@@ -2540,6 +2746,10 @@ const wbotMessageListener = async (wbot: Session, companyId: number): Promise<vo
           const messageId = message.key.id!;
           const messageType = getTypeMessage(message);
 
+          // Mensagens da mesma conversa em ordem, uma de cada vez (ver
+          // helpers/SerialByKey): evita boas-vindas duplicada quando o cliente
+          // manda duas mensagens quase juntas.
+          await runSerialByKey(`${wbot.id}:${message.key.remoteJid}`, async () => {
           try {
             await recordInboundMessageReceived(
               message,
@@ -2567,6 +2777,7 @@ const wbotMessageListener = async (wbot: Session, companyId: number): Promise<vo
             Sentry.captureException(err);
             await markInboundMessageFailed(messageId, err);
           }
+          });
         })
       );
     });

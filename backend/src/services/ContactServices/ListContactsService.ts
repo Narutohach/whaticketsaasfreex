@@ -1,11 +1,14 @@
 import { Sequelize, Op } from "sequelize";
 import Contact from "../../models/Contact";
 import Ticket from "../../models/Ticket";
+import { contactVisibilityWhere } from "../../helpers/ContactVisibility";
 
 interface Request {
   searchParam?: string;
   pageNumber?: string;
   companyId: number;
+  // Conexões cujos contatos este usuário não pode ver (ContactVisibility).
+  hiddenWhatsappIds?: number[];
 }
 
 interface Response {
@@ -17,9 +20,10 @@ interface Response {
 const ListContactsService = async ({
   searchParam = "",
   pageNumber = "1",
-  companyId
+  companyId,
+  hiddenWhatsappIds = []
 }: Request): Promise<Response> => {
-  const whereCondition = {
+  const searchCondition = {
     [Op.or]: [
       {
         name: Sequelize.where(
@@ -33,6 +37,9 @@ const ListContactsService = async ({
     companyId: {
       [Op.eq]: companyId
     }
+  };
+  const whereCondition = {
+    [Op.and]: [searchCondition, contactVisibilityWhere(hiddenWhatsappIds)]
   };
   const limit = 30;
   const offset = limit * (+pageNumber - 1);

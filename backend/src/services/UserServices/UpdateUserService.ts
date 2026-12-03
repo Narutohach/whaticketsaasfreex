@@ -1,3 +1,4 @@
+import { USER_PROFILES } from "../../helpers/UserProfiles";
 import * as Yup from "yup";
 
 import AppError from "../../errors/AppError";
@@ -53,7 +54,7 @@ const UpdateUserService = async ({
   const schema = Yup.object().shape({
     name: Yup.string().min(2),
     email: Yup.string().email(),
-    profile: Yup.string(),
+    profile: Yup.string().oneOf([...USER_PROFILES]),
     password: Yup.string(),
 	allTicket: Yup.string()
   });

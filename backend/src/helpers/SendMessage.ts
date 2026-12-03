@@ -6,6 +6,9 @@ import { getMessageOptions } from "../services/WbotServices/SendWhatsAppMedia";
 
 export type MessageData = {
   number: number | string;
+  // Destino já resolvido (ex.: contactJid(contact) para conversas por LID).
+  // Sem ele, `number` vira <number>@s.whatsapp.net.
+  jid?: string;
   body: string;
   mediaPath?: string;
   fileName?: string;
@@ -17,7 +20,7 @@ export const SendMessage = async (
 ): Promise<any> => {
   try {
     const wbot = await GetWhatsappWbot(whatsapp);
-    const chatId = `${messageData.number}@s.whatsapp.net`;
+    const chatId = messageData.jid || `${messageData.number}@s.whatsapp.net`;
 
     let message;
 

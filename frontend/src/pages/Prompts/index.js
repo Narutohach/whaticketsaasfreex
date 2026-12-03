@@ -1,5 +1,4 @@
 import React, { useContext, useEffect, useReducer, useState } from "react";
-
 import {
   Button,
   IconButton,
@@ -9,11 +8,15 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  Typography // Importar Typography do Material-UI
+  Typography,
+  useTheme,
 } from "@mui/material";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import { DeleteOutlineOutlined as DeleteOutline, Edit } from "@mui/icons-material";
 
 import { makeStyles } from "../../styles/makeStyles";
-
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
@@ -22,7 +25,6 @@ import Title from "../../components/Title";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
 import api from "../../services/api";
-import { DeleteOutlineOutlined as DeleteOutline, Edit } from "@mui/icons-material";
 import PromptModal from "../../components/PromptModal";
 import { toast } from "react-toastify";
 import ConfirmationModal from "../../components/ConfirmationModal";
@@ -34,20 +36,14 @@ import { SocketContext } from "../../context/Socket/SocketContext";
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
     flex: 1,
-    padding: theme.spacing(1),
-    overflowY: "scroll",
+    padding: theme.spacing(1.5),
+    overflowY: "auto",
+    borderRadius: 16,
+    border:
+      theme.palette.mode === "dark"
+        ? "1px solid rgba(255, 255, 255, 0.08)"
+        : "1px solid #e2e8f0",
     ...theme.scrollbarStyles,
-  },
-  customTableCell: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // Adicione um estilo para a box vermelha
-  redBox: {
-    backgroundColor: "#ffcccc", // Definindo a cor de fundo vermelha
-    padding: theme.spacing(2), // Adicionando um espaçamento interno
-    marginBottom: theme.spacing(2), // Adicionando margem inferior para separar do conteúdo abaixo
   },
 }));
 
@@ -96,6 +92,8 @@ const reducer = (state, action) => {
 
 const Prompts = () => {
   const classes = useStyles();
+  const theme = useTheme();
+  const isDark = theme.palette.mode === "dark";
 
   const [prompts, dispatch] = useReducer(reducer, []);
   const [loading, setLoading] = useState(false);
@@ -114,9 +112,11 @@ const Prompts = () => {
     async function fetchData() {
       const planConfigs = await getPlanCompany(undefined, companyId);
       if (!planConfigs.plan.useOpenAi) {
-        toast.error("Esta empresa não possui permissão para acessar essa página! Estamos lhe redirecionando.");
+        toast.error(
+          "Esta empresa não possui permissão para acessar essa página! Estamos lhe redirecionando."
+        );
         setTimeout(() => {
-          history.push(`/`)
+          history.push(`/`);
         }, 1000);
       }
     }
@@ -130,7 +130,6 @@ const Prompts = () => {
       try {
         const { data } = await api.get("/prompt");
         dispatch({ type: "LOAD_PROMPTS", payload: data.prompts });
-
         setLoading(false);
       } catch (err) {
         toastError(err);
@@ -189,28 +188,11 @@ const Prompts = () => {
 
   return (
     <MainContainer>
-      {/* Box vermelha com o aviso */}
-      <Paper className={classes.redBox} variant="outlined">
-        <Typography variant="body1">
-          <strong>Aviso Importante:</strong> Para todos os usuários do Whaticket que notaram uma interrupção no funcionamento do OpenAI, gostaríamos de esclarecer que isso não se trata de um erro do sistema. O OpenAI oferece um crédito gratuito de $5 USD para novos cadastros, porém, este benefício também está sujeito a um limite de tempo, geralmente em torno de três meses. Quando o crédito disponibilizado se esgota, é necessário recarregar a conta para continuar utilizando o serviço. É importante estar ciente dessa política para garantir uma experiência contínua e sem interrupções no uso do OpenAI com o Whaticket. Se você notou que o serviço parou de funcionar, verifique se seu crédito gratuito expirou e considere a recarga da conta, se necessário. Estamos à disposição para ajudar e esclarecer quaisquer dúvidas adicionais que possam surgir. Obrigado pela compreensão e continuaremos trabalhando para oferecer o melhor serviço possível aos nossos usuários.
-        </Typography>
-        {/* Links úteis */}
-        <Typography variant="body1">
-          <strong>Links Úteis:</strong>
-          <br />
-          Uso: <a href="https://platform.openai.com/usage">https://platform.openai.com/usage</a>
-          <br />
-          Fatura: <a href="https://platform.openai.com/account/billing/overview">https://platform.openai.com/account/billing/overview</a>
-          <br />
-          API: <a href="https://platform.openai.com/api-keys">https://platform.openai.com/api-keys</a>
-        </Typography>
-      </Paper>
-      {/* Fim da box vermelha */}
-
       <ConfirmationModal
         title={
           selectedPrompt &&
-          `${i18n.t("prompts.confirmationModal.deleteTitle")} ${selectedPrompt.name
+          `${i18n.t("prompts.confirmationModal.deleteTitle")} ${
+            selectedPrompt.name
           }?`
         }
         open={confirmModalOpen}
@@ -219,23 +201,126 @@ const Prompts = () => {
       >
         {i18n.t("prompts.confirmationModal.deleteMessage")}
       </ConfirmationModal>
+
       <PromptModal
         open={promptModalOpen}
         onClose={handleClosePromptModal}
         promptId={selectedPrompt?.id}
       />
+
       <MainHeader>
         <Title>{i18n.t("prompts.title")}</Title>
         <MainHeaderButtonsWrapper>
           <Button
             variant="contained"
             color="primary"
+            startIcon={<AddRoundedIcon />}
             onClick={handleOpenPromptModal}
           >
             {i18n.t("prompts.buttons.add")}
           </Button>
         </MainHeaderButtonsWrapper>
       </MainHeader>
+
+      {/* Banner Compacto & Links Rápidos de Provedores de IA */}
+      <div
+        style={{
+          padding: "14px 18px",
+          borderRadius: 14,
+          marginBottom: 14,
+          backgroundColor: isDark
+            ? "rgba(15, 23, 42, 0.78)"
+            : "#ffffff",
+          border: isDark
+            ? "1px solid rgba(16, 185, 129, 0.25)"
+            : "1px solid #cbd5e1",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: "rgba(16, 185, 129, 0.15)",
+              color: "#10b981",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <AutoAwesomeRoundedIcon fontSize="small" />
+          </div>
+          <div>
+            <Typography
+              style={{
+                fontWeight: 700,
+                fontSize: "0.9rem",
+                color: isDark ? "#f8fafc" : "#0f172a",
+              }}
+            >
+              Assistentes de Inteligência Artificial (OpenAI & Google Gemini)
+            </Typography>
+            <Typography
+              style={{
+                fontSize: "0.78rem",
+                color: isDark ? "#94a3b8" : "#64748b",
+              }}
+            >
+              Mantenha créditos ativos no provedor escolhido para garantir respostas ininterruptas nas filas vinculadas.
+            </Typography>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {[
+            {
+              label: "Chaves OpenAI",
+              url: "https://platform.openai.com/api-keys",
+            },
+            {
+              label: "Faturamento OpenAI",
+              url: "https://platform.openai.com/account/billing/overview",
+            },
+            {
+              label: "Chaves Google Gemini",
+              url: "https://aistudio.google.com/app/apikey",
+            },
+          ].map((link) => (
+            <a
+              key={link.label}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "5px 11px",
+                borderRadius: 8,
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                textDecoration: "none",
+                backgroundColor: isDark
+                  ? "rgba(30, 41, 59, 0.8)"
+                  : "#f1f5f9",
+                color: "#10b981",
+                border: "1px solid rgba(16, 185, 129, 0.28)",
+              }}
+            >
+              <span>{link.label}</span>
+              <OpenInNewRoundedIcon style={{ fontSize: 13 }} />
+            </a>
+          ))}
+        </div>
+      </div>
+
       <Paper className={classes.mainPaper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -243,9 +328,7 @@ const Prompts = () => {
               <TableCell align="left">
                 {i18n.t("prompts.table.name")}
               </TableCell>
-              <TableCell align="left">
-                Provedor / Modelo
-              </TableCell>
+              <TableCell align="left">Provedor / Modelo</TableCell>
               <TableCell align="left">
                 {i18n.t("prompts.table.queue")}
               </TableCell>
@@ -258,17 +341,58 @@ const Prompts = () => {
             </TableRow>
           </TableHead>
           <TableBody>
-            <>
-              {prompts.map((prompt) => (
-                <TableRow key={prompt.id}>
-                  <TableCell align="left">{prompt.name}</TableCell>
+            {prompts.map((prompt) => {
+              const isGemini = prompt.provider === "gemini";
+              return (
+                <TableRow key={prompt.id} hover>
                   <TableCell align="left">
-                    <strong>{prompt.provider === "gemini" ? "Google Gemini" : "OpenAI"}</strong>
-                    <br />
-                    <small style={{ color: "#777" }}>{prompt.model || "padrão"}</small>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontWeight: 700 }}>{prompt.name}</span>
+                      {prompt.isDefault && (
+                        <span
+                          style={{
+                            fontSize: "0.66rem",
+                            fontWeight: 700,
+                            padding: "2px 7px",
+                            borderRadius: 6,
+                            backgroundColor: "rgba(16, 185, 129, 0.16)",
+                            color: "#10b981",
+                          }}
+                        >
+                          Padrão
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell align="left">
-                    {prompt.queue?.name || (prompt.isDefault ? "Padrão da empresa" : "-")}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span
+                        style={{
+                          fontSize: "0.7rem",
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: 6,
+                          backgroundColor: isGemini
+                            ? "rgba(59, 130, 246, 0.15)"
+                            : "rgba(16, 185, 129, 0.15)",
+                          color: isGemini ? "#60a5fa" : "#10b981",
+                        }}
+                      >
+                        {isGemini ? "Google Gemini" : "OpenAI"}
+                      </span>
+                      <code
+                        style={{
+                          fontSize: "0.76rem",
+                          opacity: 0.85,
+                        }}
+                      >
+                        {prompt.model || "padrão"}
+                      </code>
+                    </div>
+                  </TableCell>
+                  <TableCell align="left">
+                    {prompt.queue?.name ||
+                      (prompt.isDefault ? "Padrão da empresa" : "-")}
                   </TableCell>
                   <TableCell align="left">{prompt.maxTokens}</TableCell>
                   <TableCell align="center">
@@ -276,7 +400,7 @@ const Prompts = () => {
                       size="small"
                       onClick={() => handleEditPrompt(prompt)}
                     >
-                      <Edit />
+                      <Edit fontSize="small" />
                     </IconButton>
 
                     <IconButton
@@ -286,13 +410,13 @@ const Prompts = () => {
                         setConfirmModalOpen(true);
                       }}
                     >
-                      <DeleteOutline />
+                      <DeleteOutline fontSize="small" />
                     </IconButton>
                   </TableCell>
                 </TableRow>
-              ))}
-              {loading && <TableRowSkeleton columns={5} />}
-            </>
+              );
+            })}
+            {loading && <TableRowSkeleton columns={5} />}
           </TableBody>
         </Table>
       </Paper>

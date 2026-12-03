@@ -1,4 +1,7 @@
 import gracefulShutdown from "http-graceful-shutdown";
+import { flushAllAuthStates } from "./helpers/authState";
+import { refreshAllConnectionHealth } from "./helpers/ConnectionHealth";
+import emitWhatsappHealth from "./helpers/EmitWhatsappHealth";
 import app from "./app";
 import { initIO } from "./libs/socket";
 import { logger } from "./utils/logger";
@@ -75,6 +78,15 @@ cron.schedule("*/2 * * * *", async () => {
   }
 });
 
+// Alerta de conexão que envia mas não recebe (ver helpers/ConnectionHealth).
+cron.schedule("*/5 * * * *", async () => {
+  try {
+    await refreshAllConnectionHealth(whatsapp => emitWhatsappHealth(whatsapp));
+  } catch (error) {
+    logger.error(`Error checking connection health: ${error}`);
+  }
+});
+
 initIO(server);
 
 // Configure graceful shutdown to handle all outstanding promises
@@ -83,6 +95,9 @@ gracefulShutdown(server, {
   timeout: 30000, // 30 seconds
   onShutdown: async () => {
     logger.info("Gracefully shutting down...");
+    // Sem isto, um deploy no meio de uma gravação perdia as últimas chaves de
+    // criptografia do WhatsApp e corrompia a sessão (ver helpers/authState).
+    await flushAllAuthStates();
     // Add any other cleanup code here, if necessary
   },
   finally: () => {

@@ -23,6 +23,7 @@ import {  WhatsApp } from "@mui/icons-material";
 import { Grid, ListItemText, MenuItem, Select } from "@mui/material";
 import Typography from "@mui/material/Typography";
 import { toast } from "react-toastify";
+import { filterAllowedWhatsapps } from "../../utils/allowedWhatsapps";
 //import ShowTicketOpen from "../ShowTicketOpenModal";
 
 const useStyles = makeStyles((theme) => ({
@@ -72,12 +73,18 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
       const fetchContacts = async () => {
         api
           .get(`/whatsapp`, { params: { companyId, session: 0 } })
-          .then(({ data }) => setWhatsapps(data));
+          .then(({ data }) => {
+            // Fora o admin, só os números das filas do usuário.
+            const allowed = filterAllowedWhatsapps(data, user);
+            setWhatsapps(allowed);
+            const preferred = allowed.find((w) => w.id === whatsappId);
+            if (preferred) {
+              setSelectedWhatsapp(preferred.id);
+            } else if (user.profile !== "admin" && allowed.length > 0) {
+              setSelectedWhatsapp(allowed[0].id);
+            }
+          });
       };
-
-      if (whatsappId !== null && whatsappId!== undefined) {
-        setSelectedWhatsapp(whatsappId)
-      }
 
       if (user.queues.length === 1) {
         setSelectedQueue(user.queues[0].id)

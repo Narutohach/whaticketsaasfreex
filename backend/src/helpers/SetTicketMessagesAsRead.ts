@@ -3,10 +3,23 @@ import Message from "../models/Message";
 import Ticket from "../models/Ticket";
 import Whatsapp from "../models/Whatsapp";
 import { logger } from "../utils/logger";
+import { cacheLayer } from "../libs/cache";
 import { ChannelProviderFactory } from "../services/Channels/ChannelProviderFactory";
 
 const SetTicketMessagesAsRead = async (ticket: Ticket): Promise<void> => {
   await ticket.update({ unreadMessages: 0 });
+
+  // O listener do WhatsApp conta as não lidas num contador em cache por
+  // contato e grava esse número no atendimento a cada mensagem recebida. Sem
+  // zerá-lo aqui, ler a conversa não adiantava: a próxima mensagem somava a
+  // partir do valor antigo e o contador só crescia.
+  if (ticket.contactId) {
+    try {
+      await cacheLayer.set(`contacts:${ticket.contactId}:unreads`, "0");
+    } catch (err) {
+      logger.warn(`Could not reset unread cache for contact ${ticket.contactId}: ${err}`);
+    }
+  }
 
   // A confirmação de leitura no canal (Baileys ou Meta Cloud) é best-effort:
   // se a conexão estiver fora do ar, isso não pode impedir de marcar as

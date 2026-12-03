@@ -14,9 +14,11 @@ import "./responsive.css";
 const useStyles = makeStyles(theme => ({
   root: {
     display: "flex",
-    alignItems: "center",
-    padding: theme.spacing(1),
-    maxHeight: "calc(100vh - 48px)"
+    flexDirection: "column",
+    alignItems: "stretch",
+    padding: theme.spacing(2, 2.5),
+    height: "calc(100vh - 48px)",
+    overflow: "hidden",
   }
 }));
 
@@ -115,7 +117,40 @@ const Kanban = () => {
   };
 
   return (
-    <Box className={classes.root} sx={{ overflowX: "auto", width: "100%" }}>
+    <Box className={classes.root} sx={{ width: "100%" }}>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          mb: 2,
+          flexShrink: 0,
+        }}
+      >
+        <Box>
+          <Typography
+            variant="h5"
+            sx={{
+              fontWeight: 700,
+              fontSize: "1.35rem",
+              color: theme.palette.mode === "dark" ? "#f8fafc" : "#0f172a",
+              letterSpacing: "-0.01em",
+            }}
+          >
+            Kanban
+          </Typography>
+          <Typography
+            variant="body2"
+            sx={{
+              color: theme.palette.mode === "dark" ? "#94a3b8" : "#64748b",
+              fontSize: "0.82rem",
+            }}
+          >
+            Arraste os cards entre as colunas para organizar seus atendimentos
+          </Typography>
+        </Box>
+      </Box>
+
       <Box
         component="section"
         aria-label="Quadro Kanban"
@@ -123,11 +158,12 @@ const Kanban = () => {
           display: "flex",
           alignItems: "flex-start",
           gap: 2,
-          minWidth: "max-content",
-          width: "100%",
-          minHeight: "calc(100vh - 48px)",
-          p: 1,
+          overflowX: "auto",
+          overflowY: "hidden",
+          flex: 1,
+          pb: 1.5,
           fontFamily: "Inter, sans-serif",
+          ...theme.scrollbarStyles,
         }}
       >
         {lanes.map(lane => (
@@ -146,22 +182,30 @@ const Kanban = () => {
               display: "flex",
               flexDirection: "column",
               width: { xs: 290, sm: 320 },
-              maxHeight: "85vh",
-              minHeight: 220,
-              p: 1,
-              gap: 1,
+              maxHeight: "100%",
+              minHeight: 280,
+              p: 1.5,
+              gap: 1.25,
               flexShrink: 0,
-              bgcolor: theme.palette.optionsBackground,
-              border: `1px solid ${theme.palette.bordabox}`,
-              borderRadius: 2,
-              transition: "border-color 160ms ease, background-color 160ms ease",
+              bgcolor: theme.palette.mode === "dark" ? "rgba(15, 23, 42, 0.75)" : "#f1f5f9",
+              border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : "rgba(15, 23, 42, 0.08)"}`,
+              borderRadius: "16px",
+              transition: "border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease",
               ...(dragOverLane === lane.id && {
-                borderColor: theme.palette.primary.main,
-                bgcolor: theme.palette.action.hover,
+                borderColor: "#10b981",
+                bgcolor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.08)" : "rgba(16, 185, 129, 0.06)",
+                boxShadow: "0 0 0 2px rgba(16, 185, 129, 0.2)",
               }),
             }}
           >
-            <Box sx={{ px: 1, py: 0.5 }}>
+            <Box
+              sx={{
+                px: 0.75,
+                py: 0.5,
+                borderBottom: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)"}`,
+                pb: 1.25,
+              }}
+            >
               <LaneTitle firstLane={lane.firstLane} squareColor={lane.color} quantity={lane.cards.length}>
                 {lane.title}
               </LaneTitle>
@@ -170,45 +214,70 @@ const Kanban = () => {
               component="div"
               role="list"
               aria-label={`Tickets em ${lane.title}`}
-              sx={{ overflowY: "auto", minHeight: 150, p: 0.5 }}
+              sx={{
+                overflowY: "auto",
+                minHeight: 160,
+                p: 0.25,
+                display: "flex",
+                flexDirection: "column",
+                gap: 1.25,
+                ...theme.scrollbarStylesSoft,
+              }}
             >
               {lane.cards.map(ticket => (
                 <Paper
                   key={ticket.id}
                   component="article"
                   role="listitem"
+                  elevation={0}
                   draggable
                   onDragStart={event => handleDragStart(event, ticket, lane.id)}
                   onDragEnd={handleDragEnd}
                   sx={{
                     position: "relative",
-                    mb: 1,
-                    p: 1,
+                    p: 1.5,
                     cursor: "grab",
-                    bgcolor: theme.palette.background.paper,
-                    border: `1px solid ${theme.palette.divider}`,
-                    borderRadius: 1.5,
-                    transition: "transform 160ms ease, box-shadow 160ms ease",
-                    "&:hover": { transform: "translateY(-1px)", boxShadow: theme.shadows[3] },
+                    bgcolor: theme.palette.mode === "dark" ? "#1e293b" : "#ffffff",
+                    border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.08)"}`,
+                    borderRadius: "12px",
+                    boxShadow: theme.palette.mode === "dark"
+                      ? "0 2px 8px rgba(0, 0, 0, 0.25)"
+                      : "0 1px 3px rgba(15, 23, 42, 0.05)",
+                    transition: "transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease",
+                    "&:hover": {
+                      transform: "translateY(-2px)",
+                      borderColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.4)" : "rgba(16, 185, 129, 0.45)",
+                      boxShadow: theme.palette.mode === "dark"
+                        ? "0 8px 20px rgba(0, 0, 0, 0.35)"
+                        : "0 8px 20px rgba(15, 23, 42, 0.08)",
+                    },
                     "&:active": { cursor: "grabbing" },
                     ...(draggedCard?.cardId === ticket.id && { opacity: 0.45 }),
                   }}
                 >
-                  <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
+                  <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
                       <CardTitle ticket={ticket} userProfile={user.profile} />
                     </Box>
                     <DeleteButton setTickets={setTickets} ticket={ticket} userProfile={user.profile} />
                   </Box>
-                  <Box sx={{ mt: 0.5 }}>
-                    <FooterButtons ticket={ticket} />
-                  </Box>
+                  <FooterButtons ticket={ticket} />
                 </Paper>
               ))}
               {!lane.cards.length && (
-                <Typography variant="body2" color="text.secondary" sx={{ p: 2, textAlign: "center" }}>
-                  Arraste um ticket para cá
-                </Typography>
+                <Box
+                  sx={{
+                    p: 3,
+                    my: 1,
+                    textAlign: "center",
+                    borderRadius: "12px",
+                    border: `1px dashed ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 23, 42, 0.12)"}`,
+                  }}
+                >
+                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.8rem" }}>
+                    Arraste um ticket para cá
+                  </Typography>
+                </Box>
               )}
             </Box>
           </Paper>

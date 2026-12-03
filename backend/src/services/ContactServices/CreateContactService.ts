@@ -15,6 +15,8 @@ interface Request {
   companyId: number;
   extraInfo?: ExtraInfo[];
   disableBot?: boolean;
+  // Conexão de origem (vale para a visibilidade dos contatos por conexão).
+  whatsappId?: number;
 }
 
 const CreateContactService = async ({
@@ -23,7 +25,8 @@ const CreateContactService = async ({
   email = "",
   companyId,
   extraInfo = [],
-  disableBot = false
+  disableBot = false,
+  whatsappId
 }: Request): Promise<Contact> => {
   const numberExists = await Contact.findOne({
     where: { number, companyId }
@@ -39,7 +42,8 @@ const CreateContactService = async ({
       number,
       email,
       extraInfo,
-      companyId
+      companyId,
+      whatsappId
     },
     {
       include: ["extraInfo"]

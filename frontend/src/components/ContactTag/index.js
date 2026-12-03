@@ -3,13 +3,17 @@ import React from "react";
 
 const useStyles = makeStyles(theme => ({
     tag: {
-        padding: "1px 5px",
-        borderRadius: "3px",
-        fontSize: "0.8em",
-        fontWeight: "bold",
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "2px 7px",
+        borderRadius: "6px",
+        fontSize: "0.68rem",
+        fontWeight: 700,
+        letterSpacing: "0.02em",
         color: "#FFF",
-        marginRight: "5px",
-        whiteSpace: "nowrap"
+        whiteSpace: "nowrap",
+        lineHeight: 1.3,
+        boxShadow: "0 1px 2px rgba(0, 0, 0, 0.12)"
     }
 }));
 
@@ -17,7 +21,7 @@ const ContactTag = ({ tag }) => {
     const classes = useStyles();
 
     return (
-        <div className={classes.tag} style={{ backgroundColor: tag.color, marginTop: "2px" }}>
+        <div className={classes.tag} style={{ backgroundColor: tag.color }}>
             {tag.name.toUpperCase()}
         </div>
     )

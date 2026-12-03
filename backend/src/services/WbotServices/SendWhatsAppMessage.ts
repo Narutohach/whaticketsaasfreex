@@ -1,70 +1,94 @@
+import { contactJid } from "../../helpers/ContactJid";
 import * as Sentry from "@sentry/node";
-import { WAMessage } from "@whiskeysockets/baileys";
+import { AnyMessageContent, WAMessage } from "@whiskeysockets/baileys";
 import AppError from "../../errors/AppError";
 import GetTicketWbotWithRetry from "../../helpers/GetTicketWbotWithRetry";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
-import Whatsapp from "../../models/Whatsapp";
-import { ChannelProviderFactory } from "../Channels/ChannelProviderFactory";
+import PersistSentMessage from "./PersistSentMessage";
 
 import formatBody from "../../helpers/Mustache";
 import { map_msg } from "../../utils/global";
+import { logger } from "../../utils/logger";
+
+interface ChoiceOption {
+  id: string;
+  label: string;
+}
 
 interface Request {
   body: string;
   ticket: Ticket;
   quotedMsg?: Message;
-  isForwarded?: boolean;  
+  isForwarded?: boolean;
+  // Presente só quando a mensagem vem de um node "choice" do Flow Builder.
+  // `body` já inclui o texto numerado (fallback pra quem não vê botões);
+  // aqui montamos, na melhor tentativa, botões/lista reais do WhatsApp.
+  choiceOptions?: ChoiceOption[];
 }
+
+/**
+ * WhatsApp multi-device moderno costuma ignorar silenciosamente
+ * buttonsMessage/listMessage "crus" enviados por sessões não-oficiais — não
+ * há confirmação de entrega nem erro, a mensagem simplesmente não aparece
+ * pro contato. Por isso `body` SEMPRE carrega a lista numerada por extenso
+ * (já formatada antes de chegar aqui): se os botões não renderizarem, o
+ * cliente ainda consegue responder digitando o número.
+ */
+/**
+ * `buttons`/`sections` (mensagens interativas) não fazem parte do union
+ * type `AnyMessageContent` do Baileys instalado aqui — só existem no
+ * protocolo de fato. O cast é intencional: é a mesma forma que o próprio
+ * Baileys serializa por baixo dos panos para esses campos "legados".
+ */
+const buildChoiceContent = (
+  formattedBody: string,
+  choiceOptions: ChoiceOption[]
+): AnyMessageContent => {
+  if (choiceOptions.length <= 3) {
+    return {
+      text: formattedBody,
+      buttons: choiceOptions.map(opt => ({
+        buttonId: opt.id,
+        buttonText: { displayText: opt.label },
+        type: 1
+      })),
+      headerType: 1
+    } as unknown as AnyMessageContent;
+  }
+
+  return {
+    text: formattedBody,
+    buttonText: "Escolher",
+    sections: [
+      {
+        title: "Opções",
+        rows: choiceOptions.map(opt => ({
+          title: opt.label,
+          rowId: opt.id
+        }))
+      }
+    ]
+  } as unknown as AnyMessageContent;
+};
 
 const SendWhatsAppMessage = async ({
   body,
   ticket,
   quotedMsg,
-  isForwarded = false
+  isForwarded = false,
+  choiceOptions
 }: Request): Promise<any> => {
-  let whatsapp = ticket.whatsapp;
-  if (!whatsapp && ticket.whatsappId) {
-    whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
-  }
-
   const formattedBody = formatBody(body, ticket.contact);
 
-  // If connection is official Meta Cloud API, dispatch via ChannelProvider
-  if (whatsapp && (whatsapp.provider === "meta_cloud" || whatsapp.provider === "meta")) {
-    try {
-      const channel = ChannelProviderFactory.getProvider(whatsapp);
-      const sent = await channel.sendText({
-        to: ticket.contact.number,
-        body: formattedBody,
-        quotedMsgId: quotedMsg?.dataJson ? JSON.parse(quotedMsg.dataJson)?.key?.id : undefined
-      });
-      await ticket.update({ lastMessage: formattedBody });
-      return {
-        key: {
-          id: sent.id,
-          remoteJid: `${ticket.contact.number}@s.whatsapp.net`,
-          fromMe: true
-        },
-        message: {
-          conversation: formattedBody
-        }
-      };
-    } catch (err) {
-      Sentry.captureException(err);
-      throw new AppError("ERR_SENDING_WAPP_MSG");
-    }
-  }
-
-  // Otherwise, use Baileys
+  // Conexões da Cloud API oficial (meta_cloud) também passam por aqui: a
+  // sessão delas é a ponte de MetaSocketAdapter, que traduz o conteúdo para
+  // a Graph API e ecoa a mensagem enviada para o listener gravá-la no banco
+  // (o atalho direto pelo ChannelProvider não gravava nada — a mensagem do
+  // atendente sumia do chat).
   let options = {};
   const wbot = await GetTicketWbotWithRetry(ticket);
-  const jidServer = ticket.isGroup
-    ? "g.us"
-    : ticket.contact.isLid
-      ? "lid"
-      : "s.whatsapp.net";
-  const number = `${ticket.contact.number}@${jidServer}`;
+  const number = contactJid(ticket.contact, ticket.isGroup);
 
   if (quotedMsg) {
     const chatMessages = await Message.findOne({
@@ -87,20 +111,29 @@ const SendWhatsAppMessage = async ({
     }
   }
 
+  const content: AnyMessageContent =
+    choiceOptions && choiceOptions.length > 0
+      ? buildChoiceContent(formattedBody, choiceOptions)
+      : {
+          text: formattedBody,
+          contextInfo: { forwardingScore: isForwarded ? 2 : 0, isForwarded: isForwarded ? true : false }
+        };
+
   try {
     map_msg.set(ticket.contact.number, { lastSystemMsg: body });
-    const sentMessage = await wbot.sendMessage(number, {
-      text: formattedBody,
-      contextInfo: { forwardingScore: isForwarded ? 2 : 0, isForwarded: isForwarded ? true : false }
-    },
-      {
-        ...options
-      }
-    );
+    const sentMessage = await wbot.sendMessage(number, content, {
+      ...options
+    });
     await ticket.update({ lastMessage: formattedBody });
+    await PersistSentMessage(wbot, sentMessage, ticket, false);
     return sentMessage;
-  } catch (err) {
+  } catch (err: any) {
     Sentry.captureException(err);
+    // AppError não estende Error: sem isso o motivo real (ex.: erro da Graph
+    // API da Meta) some e o log só mostra "ERR_SENDING_WAPP_MSG".
+    logger.warn(
+      `Falha ao enviar mensagem do ticket ${ticket.id}: ${err?.message || err?.statusCode || JSON.stringify(err)}`
+    );
     throw new AppError("ERR_SENDING_WAPP_MSG");
   }
 };

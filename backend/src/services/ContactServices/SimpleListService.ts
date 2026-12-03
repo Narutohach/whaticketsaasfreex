@@ -1,13 +1,15 @@
 import Contact from "../../models/Contact";
 import AppError from "../../errors/AppError";
+import { contactVisibilityWhere } from "../../helpers/ContactVisibility";
 import { FindOptions, Op } from "sequelize";
 
 export interface SearchContactParams {
   companyId: string | number;
   name?: string;
+  hiddenWhatsappIds?: number[];
 }
 
-const SimpleListService = async ({ name, companyId }: SearchContactParams): Promise<Contact[]> => {
+const SimpleListService = async ({ name, companyId, hiddenWhatsappIds = [] }: SearchContactParams): Promise<Contact[]> => {
   let options: FindOptions = {
     order: [
       ['name', 'ASC']
@@ -23,8 +25,10 @@ const SimpleListService = async ({ name, companyId }: SearchContactParams): Prom
   }
 
   options.where = {
-    ...options.where,
-    companyId
+    [Op.and]: [
+      { ...options.where, companyId },
+      contactVisibilityWhere(hiddenWhatsappIds)
+    ]
   }
 
   const contacts = await Contact.findAll(options);

@@ -1,9 +1,11 @@
 import React, { useState, useCallback, useContext } from "react";
+import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import { format, parseISO } from "date-fns";
 
 import { makeStyles } from "../../styles/makeStyles";
 import { green } from "@mui/material/colors";
+import { getConnectionProblem } from "../../utils/connectionHealth";
 import {
 	Button,
 	TableBody,
@@ -39,6 +41,7 @@ import TableRowSkeleton from "../../components/TableRowSkeleton";
 
 import api from "../../services/api";
 import WhatsAppModal from "../../components/WhatsAppModal";
+import MetaEmbeddedSignupButton from "../../components/MetaEmbeddedSignupButton";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import QrcodeModal from "../../components/QrcodeModal";
 import { i18n } from "../../translate/i18n";
@@ -191,6 +194,14 @@ const useStyles = makeStyles((theme) => {
 			fontSize: "0.75rem",
 			borderRadius: 8,
 		},
+		fakeChannelChip: {
+			background: "linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)",
+			color: "#ffffff",
+			fontWeight: 700,
+			fontSize: "0.75rem",
+			borderRadius: 8,
+			boxShadow: "0 2px 8px rgba(124, 58, 237, 0.3)",
+		},
 		chipConnected: {
 			backgroundColor: "rgba(16, 185, 129, 0.12)",
 			color: "#10b981",
@@ -224,6 +235,7 @@ const useStyles = makeStyles((theme) => {
 
 const Connections = () => {
 	const classes = useStyles();
+	const history = useHistory();
 
 	const { user } = useContext(AuthContext);
 	const { whatsApps, loading } = useContext(WhatsAppsContext);
@@ -344,6 +356,15 @@ const Connections = () => {
 				/>
 			);
 		}
+		if (whatsApp.provider === "fake") {
+			return (
+				<Chip
+					size="small"
+					label="Simulado — sem QR"
+					className={classes.fakeChannelChip}
+				/>
+			);
+		}
 		return (
 			<Box display="flex" alignItems="center" justifyContent="center" gap={1}>
 				{whatsApp.status === "qrcode" && (
@@ -403,6 +424,13 @@ const Connections = () => {
 	};
 
 	const renderStatusToolTips = (whatsApp) => {
+		if (whatsApp.provider === "fake") {
+			return (
+				<div className={classes.customTableCell}>
+					<Chip label="● Conectado (Teste)" size="small" className={classes.chipConnected} />
+				</div>
+			);
+		}
 		return (
 			<div className={classes.customTableCell}>
 				{whatsApp.status === "DISCONNECTED" && (
@@ -419,8 +447,17 @@ const Connections = () => {
 				{whatsApp.status === "qrcode" && (
 					<Chip label="QR Pendente" size="small" className={classes.chipQrcode} />
 				)}
-				{whatsApp.status === "CONNECTED" && (
+				{whatsApp.status === "CONNECTED" && !getConnectionProblem(whatsApp) && (
 					<Chip label="● Conectado" size="small" className={classes.chipConnected} />
+				)}
+				{whatsApp.status === "CONNECTED" && getConnectionProblem(whatsApp) && (
+					<Tooltip title={getConnectionProblem(whatsApp).detail} arrow>
+						<Chip
+							label={`⚠ ${getConnectionProblem(whatsApp).short}`}
+							size="small"
+							className={classes.chipDisconnected}
+						/>
+					</Tooltip>
 				)}
 				{(whatsApp.status === "TIMEOUT" || whatsApp.status === "PAIRING") && (
 					<Chip label="Pareando..." size="small" className={classes.chipQrcode} />
@@ -471,6 +508,15 @@ const Connections = () => {
 									style={{ borderRadius: 10, textTransform: "none", fontWeight: 700 }}
 								>
 									{i18n.t("connections.buttons.add")}
+								</Button>
+								<MetaEmbeddedSignupButton />
+								<Button
+									variant="text"
+									color="primary"
+									onClick={() => history.push("/connection-guide")}
+									style={{ borderRadius: 10, textTransform: "none", fontWeight: 600 }}
+								>
+									Como conectar?
 								</Button>
 								<Button
 									variant="outlined"
@@ -591,6 +637,12 @@ const Connections = () => {
 														label="Meta Cloud API"
 														size="small"
 														className={classes.metaChannelChip}
+													/>
+												) : whatsApp.provider === "fake" ? (
+													<Chip
+														label="Número de Teste"
+														size="small"
+														className={classes.fakeChannelChip}
 													/>
 												) : (
 													<Chip

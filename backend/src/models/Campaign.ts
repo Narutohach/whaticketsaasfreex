@@ -1,6 +1,7 @@
 import {
   Table,
   Column,
+  DataType,
   CreatedAt,
   UpdatedAt,
   Model,
@@ -67,6 +68,15 @@ class Campaign extends Model<Campaign> {
 
   @Column
   mediaName: string;
+
+  @Column
+  templateName: string;
+
+  @Column
+  templateLanguage: string;
+
+  @Column(DataType.TEXT)
+  templateVariables: string;
 
   @Column
   scheduledAt: Date;

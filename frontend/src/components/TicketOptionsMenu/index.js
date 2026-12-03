@@ -12,6 +12,7 @@ import { Can } from "../Can";
 import { AuthContext } from "../../context/Auth/AuthContext";
 
 import ScheduleModal from "../ScheduleModal";
+import ImportChatModal from "../ImportChatModal";
 
 const TicketOptionsMenu = ({ ticket, menuOpen, handleClose, anchorEl }) => {
 	const [confirmationOpen, setConfirmationOpen] = useState(false);
@@ -20,6 +21,7 @@ const TicketOptionsMenu = ({ ticket, menuOpen, handleClose, anchorEl }) => {
 	const { user } = useContext(AuthContext);
 
 	const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+	const [importOpen, setImportOpen] = useState(false);
 	const [contactId, setContactId] = useState(null);
 
 	useEffect(() => {
@@ -87,6 +89,14 @@ const TicketOptionsMenu = ({ ticket, menuOpen, handleClose, anchorEl }) => {
 				<MenuItem onClick={handleOpenTransferModal}>
 					{i18n.t("ticketOptionsMenu.transfer")}
 				</MenuItem>
+				<MenuItem
+					onClick={() => {
+						handleClose();
+						setImportOpen(true);
+					}}
+				>
+					Importar conversa do WhatsApp
+				</MenuItem>
 				<Can
 					role={user.profile}
 					perform="ticket-options:deleteTicket"
@@ -113,6 +123,11 @@ const TicketOptionsMenu = ({ ticket, menuOpen, handleClose, anchorEl }) => {
 				modalOpen={transferTicketModalOpen}
 				onClose={handleCloseTransferTicketModal}
 				ticketid={ticket.id}
+			/>
+			<ImportChatModal
+				open={importOpen}
+				onClose={() => setImportOpen(false)}
+				ticket={ticket}
 			/>
 			<ScheduleModal
 				open={scheduleModalOpen}

@@ -1,0 +1,49 @@
+{
+  "name": "hacto-desk-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cliente desktop do Hacto Desk com telefonia SIP/UDP nativa",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "prepare:runtime": "node scripts/prepare-node-runtime.js",
+    "dist:win": "npm run prepare:runtime && electron-builder --win nsis",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "baresip-node": "https://codeload.github.com/Siperb/baresip-node/tar.gz/128ff67ab0ce27863276685d925b81dadea76bcd"
+  },
+  "devDependencies": {
+    "electron": "44.3.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "br.com.hacto.desk.desktop",
+    "productName": "Hacto Desk",
+    "asar": false,
+    "files": [
+      "main.js",
+      "preload.js",
+      "sip-engine-child.js",
+      "lib/**",
+      "node_modules/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime/node.exe",
+        "to": "runtime/node.exe"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "Hacto-Desk-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

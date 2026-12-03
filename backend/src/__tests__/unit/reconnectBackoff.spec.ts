@@ -1,7 +1,9 @@
 import {
   calculateReconnectDelay,
   hasExceededReconnectAttempts,
-  MAX_RECONNECT_ATTEMPTS
+  MAX_RECONNECT_ATTEMPTS,
+  SLOW_RETRY_DELAY_MS,
+  describeDisconnect
 } from "../../helpers/ReconnectBackoff";
 
 describe("ReconnectBackoff Helper", () => {
@@ -49,5 +51,28 @@ describe("ReconnectBackoff Helper", () => {
       expect(hasExceededReconnectAttempts(MAX_RECONNECT_ATTEMPTS)).toBe(true);
       expect(hasExceededReconnectAttempts(MAX_RECONNECT_ATTEMPTS + 5)).toBe(true);
     });
+  });
+
+  describe("describeDisconnect", () => {
+    it("shows the Boom status code and message instead of [object Object]", () => {
+      const lastDisconnect = {
+        error: { message: "Stream Errored (unknown)", output: { statusCode: 503 } },
+        date: new Date()
+      };
+      expect(describeDisconnect(lastDisconnect)).toBe("code=503 msg=Stream Errored (unknown)");
+    });
+
+    it("returns an empty string when there is no disconnect info", () => {
+      expect(describeDisconnect(undefined)).toBe("");
+      expect(describeDisconnect({})).toBe("");
+    });
+
+    it("works with a plain error without output", () => {
+      expect(describeDisconnect({ error: new Error("boom") })).toBe("msg=boom");
+    });
+  });
+
+  it("slow retry runs every 5 minutes", () => {
+    expect(SLOW_RETRY_DELAY_MS).toBe(5 * 60 * 1000);
   });
 });

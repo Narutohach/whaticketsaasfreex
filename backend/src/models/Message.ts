@@ -35,6 +35,10 @@ class Message extends Model<Message> {
   @Column
   ack: number;
 
+  // Preenchido quando ack = -1 (falha de entrega informada pelo canal).
+  @Column(DataType.STRING(500))
+  deliveryError: string;
+
   @Default(false)
   @Column
   read: boolean;
@@ -57,6 +61,17 @@ class Message extends Model<Message> {
     }
     return null;
   }
+
+  // Áudio recebido é gravado em OGG e copiado em MP3 (o iPhone não toca
+  // OGG). O player do iPhone precisa do link ASSINADO do MP3: trocar
+  // ".ogg" por ".mp3" no link do OGG invalidava a assinatura.
+  @Column(DataType.VIRTUAL)
+  get mediaUrlMp3(): string | null {
+    const raw = this.getDataValue("mediaUrl") as string | null;
+    if (!raw || !/\.ogg$/i.test(raw)) return null;
+    return createSignedCompanyMediaUrl(this.companyId, raw.replace(/\.ogg$/i, ".mp3"));
+  }
+
   @Column
   mediaType: string;
 

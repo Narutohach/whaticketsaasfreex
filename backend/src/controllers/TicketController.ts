@@ -1,3 +1,10 @@
+import { queueRoom } from "../helpers/QueueRoom";
+import { Op } from "sequelize";
+import { restrictQueueIds } from "../helpers/UserProfiles";
+import AppError from "../errors/AppError";
+import TicketTraking from "../models/TicketTraking";
+import { assertTicketAccess } from "../helpers/TicketAccess";
+import { getAllowedWhatsappIds, getQueueWhatsappIds } from "../helpers/WhatsappAccess";
 import { Request, Response } from "express";
 import { getIO } from "../libs/socket";
 import Ticket from "../models/Ticket";
@@ -75,6 +82,9 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     queueIds = JSON.parse(queueIdsStringified);
   }
 
+  // As filas vêm do navegador: fora o admin, ninguém lista fila que não é sua.
+  queueIds = await restrictQueueIds(queueIds, userId, req.user.profile);
+
   if (tagIdsStringified) {
     tagsIds = JSON.parse(tagIdsStringified);
   }
@@ -112,7 +122,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     userId,
     companyId,
     queueId,
-    whatsappId
+    whatsappId,
+    requester: { id: req.user.id, profile: req.user.profile }
   });
 
   const io = getIO();
@@ -180,6 +191,8 @@ export const show = async (req: Request, res: Response): Promise<Response> => {
   const { ticketId } = req.params;
   const { companyId } = req.user;
 
+  // Mesma regra da tela e do envio: só quem enxerga o atendimento o abre.
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
   const contact = await ShowTicketService(ticketId, companyId);
   return res.status(200).json(contact);
 };
@@ -191,6 +204,7 @@ export const showFromUUID = async (
   const { uuid } = req.params;
 
   const ticket: Ticket = await ShowTicketUUIDService(uuid, req.user.companyId);
+  await assertTicketAccess(ticket.id, req.user.companyId, req.user.id, req.user.profile);
 
   return res.status(200).json(ticket);
 };
@@ -202,6 +216,35 @@ export const update = async (
   const { ticketId } = req.params;
   const ticketData: TicketData = req.body;
   const { companyId } = req.user;
+
+  // Fora o admin, só mexe no atendimento quem enxerga ele na tela: dono,
+  // atendimento sem fila ou de uma fila do usuário. Antes bastava ser da
+  // mesma empresa para transferir/finalizar qualquer atendimento pela API.
+  await assertTicketAccess(ticketId, companyId, req.user.id, req.user.profile);
+
+  // Troca de conexão (transferência) por quem não é admin: só para um número
+  // das filas do usuário ou um número que atenda a fila de destino.
+  if (
+    req.user.profile !== "admin" &&
+    ticketData.whatsappId !== undefined &&
+    ticketData.whatsappId !== null &&
+    String(ticketData.whatsappId) !== ""
+  ) {
+    const current = await Ticket.findOne({
+      where: { id: ticketId, companyId },
+      attributes: ["id", "whatsappId", "queueId"]
+    });
+    if (Number(ticketData.whatsappId) !== current?.whatsappId) {
+      const allowed = await getAllowedWhatsappIds(req.user.id, companyId);
+      const targetQueueId = ticketData.queueId || current?.queueId;
+      const queueConns = targetQueueId
+        ? await getQueueWhatsappIds(targetQueueId, companyId)
+        : [];
+      if (![...allowed, ...queueConns].includes(Number(ticketData.whatsappId))) {
+        throw new AppError("ERR_WHATSAPP_NOT_ALLOWED", 403);
+      }
+    }
+  }
 
   const { ticket } = await UpdateTicketService({
     ticketData,
@@ -228,8 +271,8 @@ export const remove = async (
   io.to(ticketId)
     .to(`company-${companyId}-${ticket.status}`)
     .to(`company-${companyId}-notification`)
-    .to(`queue-${ticket.queueId}-${ticket.status}`)
-    .to(`queue-${ticket.queueId}-notification`)
+    .to(queueRoom(ticket.companyId, ticket.queueId, ticket.status))
+    .to(queueRoom(ticket.companyId, ticket.queueId, "notification"))
     .emit(`company-${companyId}-ticket`, {
       action: "delete",
       ticketId: +ticketId
@@ -309,36 +352,56 @@ export const report = async (req: Request, res: Response): Promise<Response> => 
 export const closeAll = async (req: Request, res: Response): Promise<Response> => {
   const { companyId } = req.user;
   const { status }: TicketData = req.body;
-  const io = getIO();
 
-  const { rows: tickets } = await Ticket.findAndCountAll({
-    where: { companyId: companyId, status: status },
+  // Só fecha em massa o que está em andamento ou aguardando.
+  if (!["open", "pending"].includes(`${status}`)) {
+    throw new AppError("ERR_INVALID_STATUS", 400);
+  }
+
+  // Respeita as filas selecionadas na tela (antes eram ignoradas e o
+  // botão fechava as de todas as filas).
+  const { selectedQueueIds } = req.body as { selectedQueueIds?: number[] };
+  const where: any = { companyId, status };
+  if (Array.isArray(selectedQueueIds) && selectedQueueIds.length) {
+    where[Op.or] = [
+      { queueId: selectedQueueIds.map(Number) },
+      { queueId: null }
+    ];
+  }
+
+  const tickets = await Ticket.findAll({
+    where,
     order: [["updatedAt", "DESC"]]
   });
 
-  tickets.forEach(async ticket => {
-
+  // Sequencial e aguardado (antes era forEach async: a resposta voltava
+  // antes de terminar e os erros sumiam) e registrando o encerramento.
+  for (const ticket of tickets) {
+    const oldStatus = ticket.status;
     await ticket.update({
       status: "closed",
       useIntegration: false,
       promptId: null,
       integrationId: null,
       unreadMessages: 0
-    })
+    });
+    await TicketTraking.update(
+      { finishedAt: new Date() },
+      { where: { ticketId: ticket.id, finishedAt: null } }
+    );
 
-    const io = getIO();
-    io.to(`${ticket.id}`)
-      .to(`company-${companyId}-${ticket.status}`)
+    getIO()
+      .to(`${ticket.id}`)
+      .to(`company-${companyId}-${oldStatus}`)
       .to(`company-${companyId}-notification`)
-      .to(`queue-${ticket.queueId}-${ticket.status}`)
-      .to(`queue-${ticket.queueId}-notification`)
+      .to(queueRoom(ticket.companyId, ticket.queueId, oldStatus))
+      .to(queueRoom(ticket.companyId, ticket.queueId, "notification"))
       .emit(`company-${companyId}-ticket`, {
         action: "delete",
         ticketId: ticket.id
       });
+  }
 
-  });
-
-  return res.status(200).json();
+  return res.status(200).json({ closed: tickets.length });
 };
 

@@ -63,7 +63,7 @@ export const ExecuteAIService = async ({
     const provider = AIProviderFactory.create({
       provider: prompt.provider || "openai",
       apiKey: prompt.apiKey,
-      model: prompt.model || (prompt.provider === "gemini" ? "gemini-1.5-flash" : "gpt-4o-mini")
+      model: prompt.model || (prompt.provider === "gemini" ? "gemini-3.6-flash" : "gpt-4o-mini")
     });
 
     const clientName = sanitizeName(contact.name || "Cliente");

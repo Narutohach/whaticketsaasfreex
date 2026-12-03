@@ -38,9 +38,19 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import toastError from "../../errors/toastError";
 
 import Compressor from 'compressorjs';
-import LinearWithValueLabel from "./ProgressBarCustom";
+import MediaPreview from "./MediaPreview";
 
 import useQuickMessages from "../../hooks/useQuickMessages";
+import MetaTemplateModal from "../MetaTemplateModal";
+
+const META_PROVIDERS = ["meta_cloud", "meta"];
+const META_WINDOW_REFRESH_MS = 30 * 1000;
+
+const formatWindowExpiry = (expiresAt) => {
+  if (!expiresAt) return "";
+  const date = new Date(expiresAt);
+  return date.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
 
 const Mp3Recorder = new MicRecorder({ bitRate: 128 });
 
@@ -51,6 +61,36 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: "column",
     alignItems: "center",
     borderTop: "1px solid rgba(0, 0, 0, 0.12)",
+  },
+
+  metaWindowBanner: {
+    width: "100%",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    padding: "6px 12px",
+    fontSize: 12.5,
+    color: theme.palette.mode === "dark" ? "#a7f3d0" : "#065f46",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(16, 185, 129, 0.12)" : "#ecfdf5",
+    borderBottom: "1px solid rgba(16, 185, 129, 0.25)",
+  },
+  metaWindowBannerClosed: {
+    color: theme.palette.mode === "dark" ? "#fde68a" : "#92400e",
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(245, 158, 11, 0.14)" : "#fffbeb",
+    borderBottom: "1px solid rgba(245, 158, 11, 0.35)",
+  },
+  metaWindowAction: {
+    flexShrink: 0,
+    border: "1px solid currentColor",
+    background: "transparent",
+    color: "inherit",
+    borderRadius: 999,
+    padding: "3px 10px",
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: "pointer",
+    "&:disabled": { opacity: 0.5, cursor: "default" },
   },
 
   composerTabs: {
@@ -538,11 +578,17 @@ useEffect(() => {
         onKeyPress={onKeyPress}
         style={{ width: "100%" }}
         renderInput={(params) => {
+          // MUI v7+: o Autocomplete entrega os props do elemento nativo
+          // (onChange, value, onKeyDown, ref...) em slotProps.htmlInput.
+          // Sem repassá-los, o textarea fica "solto": o texto aparece mas
+          // onInputChange nunca dispara, inputMessage fica vazio e nada é
+          // enviado (nem pelo Enter, nem pelo botão — que nem aparece).
           const { slotProps, ...rest } = params;
           return (
             <InputBase
               {...slotProps?.input}
               {...rest}
+              inputProps={slotProps?.htmlInput}
               disabled={disableOption()}
               inputRef={setInputRef}
               placeholder={renderPlaceholder()}
@@ -563,6 +609,7 @@ const MessageInputCustom = (props) => {
   const [inputMode, setInputMode] = useState("message"); // "message" | "note"
   const [percentLoading, setPercentLoading] = useState(0);
   const [medias, setMedias] = useState([]);
+  const [mediaCaption, setMediaCaption] = useState("");
   const [inputMessage, setInputMessage] = useState("");
   const [showEmoji, setShowEmoji] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -579,16 +626,43 @@ const MessageInputCustom = (props) => {
     setForwardMessageModalOpen,
     showSelectMessageCheckbox } = useContext(ForwardMessageContext);
 
+  // API oficial (Meta Cloud API): texto livre só dentro da janela de 24h
+  // desde a última mensagem do cliente; fora dela, só template aprovado.
+  const isMetaConnection = META_PROVIDERS.includes(props.ticket?.whatsapp?.provider);
+  const [metaWindow, setMetaWindow] = useState(null);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+
+  const refreshMetaWindow = React.useCallback(async () => {
+    if (!isMetaConnection || !ticketId) return;
+    try {
+      const { data } = await api.get(`/messages/${ticketId}/meta-window`);
+      setMetaWindow(data);
+    } catch (err) {
+      // Aviso informativo: falha aqui não deve atrapalhar o chat.
+    }
+  }, [isMetaConnection, ticketId]);
+
   useEffect(() => {
-    inputRef.current.focus();
+    setMetaWindow(null);
+    if (!isMetaConnection) return undefined;
+    refreshMetaWindow();
+    const interval = setInterval(refreshMetaWindow, META_WINDOW_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [isMetaConnection, refreshMetaWindow]);
+
+  const metaWindowClosed = isMetaConnection && metaWindow && metaWindow.open === false;
+
+  useEffect(() => {
+    inputRef.current?.focus();
   }, [replyingMessage]);
 
   useEffect(() => {
-    inputRef.current.focus();
+    inputRef.current?.focus();
     return () => {
       setInputMessage("");
       setShowEmoji(false);
       setMedias([]);
+      setMediaCaption("");
       setReplyingMessage(null);
     };
   }, [ticketId, setReplyingMessage]);
@@ -615,19 +689,38 @@ const MessageInputCustom = (props) => {
     setInputMessage((prevState) => prevState + emoji);
   };
 
+  // Ao anexar, o texto já digitado vira a legenda (como no WhatsApp).
+  const openMediaPreview = (files) => {
+    if (!files.length) return;
+    setMedias(files);
+    setMediaCaption(inputMessage);
+    setInputMessage("");
+  };
+
   const handleChangeMedias = (e) => {
     if (!e.target.files) {
       return;
     }
 
-    const selectedMedias = Array.from(e.target.files);
-    setMedias(selectedMedias);
+    openMediaPreview(Array.from(e.target.files));
   };
 
   const handleInputPaste = (e) => {
-    if (e.clipboardData.files[0]) {
-      setMedias([e.clipboardData.files[0]]);
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) {
+      e.preventDefault();
+      openMediaPreview(files);
     }
+  };
+
+  const handleCancelMedia = () => {
+    setInputMessage(mediaCaption);
+    setMedias([]);
+    setMediaCaption("");
+  };
+
+  const handleRemoveMedia = (idx) => {
+    setMedias((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleUploadQuickMessageMedia = async (blob, message) => {
@@ -669,84 +762,59 @@ const MessageInputCustom = (props) => {
     setInputMessage(value.value);
   };
 
+  const compressImage = (file) =>
+    new Promise((resolve) => {
+      // GIF/SVG perderiam animação/vetor; o resto vai comprimido.
+      if (!/^image\/(jpeg|png|webp|bmp)$/.test(file.type)) {
+        resolve(file);
+        return;
+      }
+      new Compressor(file, {
+        quality: 0.7,
+        success: (result) => resolve(result),
+        error: () => resolve(file),
+      });
+    });
+
   const handleUploadMedia = async (e) => {
+    e?.preventDefault?.();
+    if (!medias.length || loading) return;
     setLoading(true);
-    e.preventDefault();
 
-    const formData = new FormData();
-    formData.append("fromMe", true);
+    const caption = mediaCaption.trim();
+    const signedCaption =
+      caption && signMessage ? `*${user?.name}:*\n${caption}` : caption;
 
-    medias.forEach(async (media, idx) => {
+    try {
+      const files = await Promise.all(medias.map(compressImage));
 
-      const file = media;
+      const formData = new FormData();
+      formData.append("fromMe", true);
+      // A legenda vai só na primeira mídia (como no WhatsApp). Um "body" por
+      // arquivo mantém o índice alinhado no backend (body[index]).
+      files.forEach((file, idx) => {
+        const name = file.name || medias[idx].name;
+        formData.append("medias", file, name);
+        formData.append("body", idx === 0 ? signedCaption : "");
+      });
 
-      if (!file) { return; }
+      await api.post(`/messages/${ticketId}`, formData, {
+        onUploadProgress: (event) => {
+          if (!event.total) return;
+          setPercentLoading(Math.round((event.loaded * 100) / event.total));
+        },
+      });
 
-      if (media?.type.split('/')[0] == 'image') {
-        new Compressor(file, {
-          quality: 0.7,
-
-          async success(media) {
-            //const formData = new FormData();
-            // The third parameter is required for server
-            //formData.append('file', result, result.name);
-
-            formData.append("medias", media);
-            formData.append("body", media.name);
-
-          },
-          error(err) {
-            alert('erro')
-            console.log(err.message);
-          },
-
-        });
-      } else {
-        formData.append("medias", media);
-        formData.append("body", media.name);
-
-      }
-
-
-    },);
-
-    setTimeout(async()=> {
-
-      try {
-        await api.post(`/messages/${ticketId}`, formData, {
-          onUploadProgress: (event) => {
-            let progress = Math.round(
-              (event.loaded * 100) / event.total
-            );
-            setPercentLoading(progress);
-            console.log(
-              `A imagem  está ${progress}% carregada... `
-            );
-          },
-        })
-          .then((response) => {
-            setLoading(false)
-            setMedias([])
-            setPercentLoading(0);
-            console.log(
-              `A imagem á foi enviada para o servidor!`
-
-            );
-          })
-          .catch((err) => {
-            console.error(
-              `Houve um problema ao realizar o upload da imagem.`
-            );
-            console.log(err);
-          });
-      } catch (err) {
-        toastError(err);
-      }
-
-
-    },2000)
-
-  }
+      setMedias([]);
+      setMediaCaption("");
+      setReplyingMessage(null);
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setLoading(false);
+      setPercentLoading(0);
+    }
+  };
 
   const handleSendMessage = async () => {
     if (inputMessage.trim() === "") return;
@@ -761,6 +829,10 @@ const MessageInputCustom = (props) => {
         });
         toast.success("Nota interna adicionada com sucesso!");
         setInputMessage("");
+        // Avisa o painel "CRM & Detalhes do Lead" para recarregar as notas privadas.
+        window.dispatchEvent(
+          new CustomEvent("ticket-note-saved", { detail: { ticketId } })
+        );
       } catch (err) {
         toastError(err);
       } finally {
@@ -793,7 +865,10 @@ const MessageInputCustom = (props) => {
   const handleStartRecording = async () => {
     setLoading(true);
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Só pede a permissão: o gravador abre o próprio microfone. Antes este
+      // acesso nunca era fechado e o indicador de microfone ficava aceso.
+      const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      permissionStream.getTracks().forEach(track => track.stop());
       await Mp3Recorder.start();
       setRecording(true);
       setLoading(false);
@@ -807,9 +882,12 @@ const MessageInputCustom = (props) => {
     setLoading(true);
     try {
       const [, blob] = await Mp3Recorder.stop().getMp3();
-      if (blob.size < 10000) {
+      // ~10 KB era quase 1 s de áudio: recados curtos ("ok", "sim") sumiam
+      // sem aviso. Agora só descarta o que é praticamente vazio, e avisa.
+      if (blob.size < 2000) {
         setLoading(false);
         setRecording(false);
+        toast.warn("Áudio muito curto: segure o microfone um pouco mais.");
         return;
       }
 
@@ -838,7 +916,31 @@ const MessageInputCustom = (props) => {
   };
 
   const disableOption = () => {
-    return loading || recording || ticketStatus !== "open";
+    // Nota interna não sai pelo WhatsApp, então a janela de 24h não se aplica.
+    const blockedByMetaWindow = metaWindowClosed && inputMode === "message";
+    return loading || recording || ticketStatus !== "open" || blockedByMetaWindow;
+  };
+
+  const renderMetaWindowBanner = () => {
+    if (!isMetaConnection || !metaWindow || inputMode !== "message") return null;
+    const closed = metaWindow.open === false;
+    return (
+      <div className={clsx(classes.metaWindowBanner, { [classes.metaWindowBannerClosed]: closed })}>
+        <span>
+          {closed
+            ? "Janela de 24h fechada: a Meta só entrega template aprovado até o cliente responder."
+            : `Janela de 24h aberta até ${formatWindowExpiry(metaWindow.expiresAt)}.`}
+        </span>
+        <button
+          type="button"
+          className={classes.metaWindowAction}
+          disabled={ticketStatus !== "open"}
+          onClick={() => setTemplateModalOpen(true)}
+        >
+          Enviar template
+        </button>
+      </div>
+    );
   };
 
   const renderReplyingMessage = (message) => {
@@ -873,39 +975,30 @@ const MessageInputCustom = (props) => {
 
   if (medias.length > 0)
     return (
-      <Paper elevation={0} square className={classes.viewMediaInputWrapper}>
-        <IconButton
-          aria-label="cancel-upload"
-          component="span"
-          onClick={(e) => setMedias([])}
-        >
-          <CancelIcon className={classes.sendMessageIcons} />
-        </IconButton>
-
-        {loading ? (
-          <div>
-            {/*<CircularProgress className={classes.circleLoading} />*/}
-            <LinearWithValueLabel progress={percentLoading} />
-          </div>
-        ) : (
-          <span>
-            {medias[0]?.name}
-            {/* <img src={media.preview} alt=""></img> */}
-          </span>
-        )}
-        <IconButton
-          aria-label="send-upload"
-          component="span"
-          onClick={handleUploadMedia}
-          disabled={loading}
-        >
-          <SendIcon className={classes.sendMessageIcons} />
-        </IconButton>
-      </Paper>
+      <MediaPreview
+        medias={medias}
+        caption={mediaCaption}
+        setCaption={setMediaCaption}
+        onRemove={handleRemoveMedia}
+        onCancel={handleCancelMedia}
+        onSend={handleUploadMedia}
+        loading={loading}
+        percentLoading={percentLoading}
+      />
     );
   else {
     return (
       <Paper square elevation={0} className={classes.mainWrapper}>
+        {isMetaConnection && (
+          <MetaTemplateModal
+            open={templateModalOpen}
+            onClose={() => setTemplateModalOpen(false)}
+            ticketId={ticketId}
+            whatsappId={props.ticket?.whatsapp?.id || props.ticket?.whatsappId}
+            onSent={refreshMetaWindow}
+          />
+        )}
+        {renderMetaWindowBanner()}
         {replyingMessage && renderReplyingMessage(replyingMessage)}
 
         {/* Abas de Modo: WhatsApp vs Nota Interna */}

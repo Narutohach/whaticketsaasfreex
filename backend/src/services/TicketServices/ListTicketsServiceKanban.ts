@@ -57,7 +57,7 @@ const ListTicketsServiceKanban = async ({
     {
       model: Contact,
       as: "contact",
-      attributes: ["id", "name", "number", "email", "isLid"]
+      attributes: ["id", "name", "number", "email", "isLid", "lid"]
     },
     {
       model: Queue,

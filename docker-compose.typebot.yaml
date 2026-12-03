@@ -1,0 +1,47 @@
+services:
+  typebot_mail:
+    image: axllent/mailpit:latest
+    container_name: typebot_mail
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  typebot_builder:
+    image: baptistearno/typebot-builder:latest
+    container_name: typebot_builder
+    ports:
+      - "127.0.0.1:8092:3000"
+    environment:
+      DATABASE_URL: postgres://whaticket:whaticket@whaticketsaasfreex-whaticket_db-1:5432/typebot
+      ENCRYPTION_SECRET: "33c1a8e6594353175237a7fc92698b2e"
+      NEXTAUTH_URL: http://localhost:8092
+      NEXT_PUBLIC_VIEWER_URL: http://localhost:8093
+      ADMIN_EMAIL: admin@admin.com
+      SMTP_HOST: typebot_mail
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      SMTP_USERNAME: "typebot"
+      SMTP_PASSWORD: "typebot"
+      NEXT_PUBLIC_SMTP_FROM: '"Typebot" <typebot@local.test>'
+      DISABLE_SIGNUP: "false"
+    networks:
+      default:
+      whaticketsaasfreex_default:
+
+  typebot_viewer:
+    image: baptistearno/typebot-viewer:latest
+    container_name: typebot_viewer
+    ports:
+      - "127.0.0.1:8093:3000"
+    environment:
+      DATABASE_URL: postgres://whaticket:whaticket@whaticketsaasfreex-whaticket_db-1:5432/typebot
+      ENCRYPTION_SECRET: "33c1a8e6594353175237a7fc92698b2e"
+      NEXTAUTH_URL: http://localhost:8092
+      NEXT_PUBLIC_VIEWER_URL: http://localhost:8093
+    networks:
+      default:
+      whaticketsaasfreex_default:
+
+networks:
+  whaticketsaasfreex_default:
+    external: true

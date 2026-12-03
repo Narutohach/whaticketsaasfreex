@@ -1,4 +1,5 @@
 import axios from "axios";
+import { assertSafeOutboundUrl } from "../../helpers/SafeOutbound";
 import Ticket from "../../models/Ticket";
 import QueueIntegrations from "../../models/QueueIntegrations";
 import { WASocket, delay, proto } from "@whiskeysockets/baileys";
@@ -70,7 +71,13 @@ const typebotListener = async ({
                 data: reqData
             };
 
-            const request = await axios.request(config);
+            // URL do Typebot vem da integração do cliente: bloqueia host interno
+
+            // (libere o seu em OUTBOUND_ALLOWED_HOSTS) e não segue redirect.
+
+            await assertSafeOutboundUrl(config.url);
+
+            const request = await axios.request({ ...config, maxRedirects: 0 });
 
             return request.data;
 
@@ -136,7 +143,8 @@ const typebotListener = async ({
                     },
                     data: reqData
                 };
-                requestContinue = await axios.request(config);
+                await assertSafeOutboundUrl(config.url);
+                requestContinue = await axios.request({ ...config, maxRedirects: 0 });
                 messages = requestContinue.data?.messages;
                 input = requestContinue.data?.input;
             } else {
@@ -144,7 +152,11 @@ const typebotListener = async ({
                 input = dataStart?.input;
             }
 
-            if (messages?.length === 0) {
+            if (messages?.length === 0 && isNil(input)) {
+                // Typebot terminou o fluxo normalmente (sem input pendente e sem mais nada a dizer) -
+                // não é "não entendi", é o fim da conversa. Libera o ticket da integração.
+                await ticket.update({ useIntegration: false });
+            } else if (messages?.length === 0) {
                 await sendBotMessage(wbot, `${number}@c.us`, { text: typebotUnknownMessage });
             } else {
                 for (const message of messages) {

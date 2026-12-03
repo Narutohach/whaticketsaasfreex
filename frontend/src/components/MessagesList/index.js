@@ -10,6 +10,7 @@ import {
   Divider,
   IconButton,
   Badge,
+  Tooltip,
 } from "@mui/material";
 import { makeStyles } from "../../styles/makeStyles";
 
@@ -18,15 +19,18 @@ import {
   Block,
   Done,
   DoneAll,
+  ErrorOutlineOutlined as ErrorOutline,
   ExpandMore,
   GetApp,
   Reply,
+  VisibilityOutlined,
 } from "@mui/icons-material";
 
 import AudioModal from "../AudioModal";
 import AudioPlayerCustom from "../AudioPlayerCustom";
 import MarkdownWrapper from "../MarkdownWrapper";
 import ModalImageCors from "../ModalImageCors";
+import MediaViewerModal, { displayFileName } from "../MediaViewerModal";
 import MessageOptionsMenu from "../MessageOptionsMenu";
 import whatsBackground from "../../assets/wa-background.png";
 import LocationPreview from "../LocationPreview";
@@ -334,10 +338,14 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
   const [pageNumber, setPageNumber] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Muda para forçar recarregar a conversa (ex.: depois de importar histórico).
+  const [reloadKey, setReloadKey] = useState(0);
   const lastMessageRef = useRef();
 
   const [selectedMessage, setSelectedMessage] = useState({});
   const [anchorEl, setAnchorEl] = useState(null);
+  // Anexo aberto no visualizador (PDF, imagem, Word, planilha, texto).
+  const [viewer, setViewer] = useState(null);
   const messageOptionsMenuOpen = Boolean(anchorEl);
   const currentTicketId = useRef(ticketId);
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
@@ -381,18 +389,39 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
     return () => {
       clearTimeout(delayDebounceFn);
     };
-  }, [pageNumber, ticketId]);
+  }, [pageNumber, ticketId, reloadKey]);
+
+  useEffect(() => {
+    const onReload = (e) => {
+      if (e.detail !== ticketId) return;
+      dispatch({ type: "RESET" });
+      setPageNumber(1);
+      setReloadKey((k) => k + 1);
+    };
+    window.addEventListener("ticket-messages-reload", onReload);
+    return () => window.removeEventListener("ticket-messages-reload", onReload);
+  }, [ticketId]);
 
   useEffect(() => {
     const companyId = localStorage.getItem("companyId");
     const socket = socketManager.getSocket(companyId);
 
-    socket.on("ready", () => socket.emit("joinChatBox", `${ticket.id}`));
+    // Inscrição só pelo id do atendimento. Antes dependia do objeto `ticket`
+    // inteiro: cada atualização do atendimento (ex.: última mensagem) saía e
+    // entrava de novo na sala, e a mensagem que chegava nesse intervalo se
+    // perdia — só aparecia ao recarregar.
+    if (!ticketId) return undefined;
+    socket.on("ready", () => socket.emit("joinChatBox", `${ticketId}`));
 
     socket.on(`company-${companyId}-appMessage`, (data) => {
       if (data.action === "create" && data.message.ticketId === currentTicketId.current) {
         dispatch({ type: "ADD_MESSAGE", payload: data.message });
         scrollToBottom();
+        // Mensagem do cliente com a conversa aberta na tela: já está lida.
+        // Sem isso o contador de não lidas subia com o atendente olhando.
+        if (!data.message.fromMe && document.visibilityState === "visible") {
+          api.post(`/messages/${data.message.ticketId}/read`).catch(() => {});
+        }
       }
 
       if (data.action === "update" && data.message.ticketId === currentTicketId.current) {
@@ -403,17 +432,42 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
     return () => {
       socket.disconnect();
     };
-  }, [ticketId, ticket, socketManager]);
+  }, [ticketId, socketManager]);
 
   const loadMore = () => {
     setPageNumber((prevPageNumber) => prevPageNumber + 1);
   };
 
+  // A rolagem acontece DEPOIS de a lista ser desenhada (efeito abaixo). Antes
+  // rolava no mesmo instante em que a mensagem era adicionada, ainda sem ela
+  // na tela: parava na penúltima e a nova ficava escondida embaixo.
+  const pendingScrollRef = useRef(false);
   const scrollToBottom = () => {
-    if (lastMessageRef.current) {
-      lastMessageRef.current.scrollIntoView({});
-    }
+    pendingScrollRef.current = true;
   };
+
+  useEffect(() => {
+    if (!pendingScrollRef.current) return;
+    pendingScrollRef.current = false;
+    const list = document.getElementById("messagesList");
+    if (!list) return;
+    const toBottom = () => {
+      list.scrollTop = list.scrollHeight;
+    };
+    // Imagens/áudios terminam de carregar depois e empurram o conteúdo;
+    // reajusta, mas só se o atendente continua perto do fim (não puxa quem
+    // rolou para cima para ler mensagens antigas).
+    const followIfNearBottom = () => {
+      if (list.scrollHeight - list.scrollTop - list.clientHeight < 600) toBottom();
+    };
+    toBottom();
+    const t1 = setTimeout(followIfNearBottom, 300);
+    const t2 = setTimeout(followIfNearBottom, 1000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [messagesList]);
 
   const handleScroll = (e) => {
     if (!hasMore) return;
@@ -488,7 +542,7 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
   
           if (message.mediaType === "audio") {
             return (
-              <AudioPlayerCustom url={message.mediaUrl} />
+              <AudioPlayerCustom url={message.mediaUrl} mp3Url={message.mediaUrlMp3} messageId={message.id} />
             );
           } else
   
@@ -503,14 +557,30 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
             } else {
               return (
                 <>
-                  <div className={classes.downloadMedia}>
+                  <div className={classes.downloadMedia} style={{ flexWrap: "wrap", gap: 6 }}>
+                    <span style={{ width: "100%", fontSize: 13, fontWeight: 600, wordBreak: "break-all" }}>
+                      📄 {displayFileName(decodeURIComponent((message.mediaUrl || "").split("?")[0].split("/").pop() || "Arquivo"))}
+                    </span>
+                    <Button
+                      startIcon={<VisibilityOutlined />}
+                      variant="outlined"
+                      onClick={() =>
+                        setViewer({
+                          messageId: message.id,
+                          url: message.mediaUrl,
+                          fileName: decodeURIComponent((message.mediaUrl || "").split("?")[0].split("/").pop() || ""),
+                        })
+                      }
+                    >
+                      Visualizar
+                    </Button>
                     <Button
                       startIcon={<GetApp />}
-                      variant="outlined"
+                      variant="text"
                       target="_blank"
                       href={message.mediaUrl}
                     >
-                      Download
+                      Baixar
                     </Button>
                   </div>
                   <Divider />
@@ -537,6 +607,23 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
     */
 
     const renderMessageAck = (message) => {
+      // -1: o canal informou que não entregou (ex.: webhook "failed" da Meta).
+      if (message.ack === -1) {
+        return (
+          <Tooltip
+            arrow
+            title={message.deliveryError || "Mensagem não entregue."}
+          >
+            <ErrorOutline
+              fontSize="small"
+              className={classes.ackIcons}
+              style={{ color: "#ef4444", cursor: "help" }}
+              aria-label={message.deliveryError || "Mensagem não entregue"}
+              data-testid="message-ack-failed"
+            />
+          </Tooltip>
+        );
+      }
       if (message.ack === 0) {
         return <AccessTime fontSize="small" className={classes.ackIcons} />;
       }
@@ -567,32 +654,27 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
         </span>
       );
     }
-    if (index < messagesList.length - 1) {
-      let messageDay = parseISO(messagesList[index].createdAt);
-      let previousMessageDay = parseISO(messagesList[index - 1].createdAt);
-
-      if (!isSameDay(messageDay, previousMessageDay)) {
-        return (
-          <span
-            className={classes.dailyTimestamp}
-            key={`timestamp-${message.id}`}
-          >
-            <div className={classes.dailyTimestampText}>
-              {format(parseISO(messagesList[index].createdAt), "dd/MM/yyyy")}
-            </div>
-          </span>
-        );
-      }
-    }
-    if (index === messagesList.length - 1) {
-      return (
-        <div
-          key={`ref-${message.createdAt}`}
-          ref={lastMessageRef}
-          style={{ float: "left", clear: "both" }}
-        />
-      );
-    }
+    const isLast = index === messagesList.length - 1;
+    // A última mensagem também precisa do separador quando muda o dia (antes
+    // ela só recebia a âncora de rolagem — ex.: histórico importado + "hoje").
+    const dayChanged = !isSameDay(
+      parseISO(messagesList[index].createdAt),
+      parseISO(messagesList[index - 1].createdAt)
+    );
+    const separator = dayChanged ? (
+      <span className={classes.dailyTimestamp} key={`timestamp-${message.id}`}>
+        <div className={classes.dailyTimestampText}>
+          {format(parseISO(messagesList[index].createdAt), "dd/MM/yyyy")}
+        </div>
+      </span>
+    ) : null;
+    if (!isLast) return separator;
+    return (
+      <React.Fragment key={`ref-${message.createdAt}`}>
+        {separator}
+        <div ref={lastMessageRef} style={{ float: "left", clear: "both" }} />
+      </React.Fragment>
+    );
   };
 
   const renderNumberTicket = (message, index) => {
@@ -653,9 +735,12 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
           {message.quotedMsg.mediaType === "audio"
             && (
               <div className={classes.downloadMedia}>
-                <audio controls>
-                  <source src={message.quotedMsg.mediaUrl} type="audio/ogg"></source>
-                </audio>
+                {/* Mesmo player das mensagens normais: MP3 no iPhone e link renovado. */}
+                <AudioPlayerCustom
+                  url={message.quotedMsg.mediaUrl}
+                  mp3Url={message.quotedMsg.mediaUrlMp3}
+                  messageId={message.quotedMsg.id}
+                />
               </div>
             )
           }
@@ -672,13 +757,18 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
             && (
               <div className={classes.downloadMedia}>
                 <Button
-                  startIcon={<GetApp />}
+                  startIcon={<VisibilityOutlined />}
                   color="primary"
                   variant="outlined"
-                  target="_blank"
-                  href={message.quotedMsg.mediaUrl}
+                  onClick={() =>
+                    setViewer({
+                      messageId: message.quotedMsg.id,
+                      url: message.quotedMsg.mediaUrl,
+                      fileName: decodeURIComponent((message.quotedMsg.mediaUrl || "").split("?")[0].split("/").pop() || ""),
+                    })
+                  }
                 >
-                  Download
+                  Visualizar
                 </Button>
               </div>
             )
@@ -941,11 +1031,19 @@ const MessagesList = ({ ticket, ticketId, isGroup }) => {
 
   return (
     <div className={classes.messagesListWrapper}>
+      <MediaViewerModal
+        open={Boolean(viewer)}
+        onClose={() => setViewer(null)}
+        messageId={viewer?.messageId}
+        url={viewer?.url}
+        fileName={viewer?.fileName}
+      />
       <MessageOptionsMenu
         message={selectedMessage}
         anchorEl={anchorEl}
         menuOpen={messageOptionsMenuOpen}
         handleClose={handleCloseMessageOptionsMenu}
+        isMetaConnection={["meta_cloud", "meta"].includes(ticket?.whatsapp?.provider)}
       />
       <div
         id="messagesList"

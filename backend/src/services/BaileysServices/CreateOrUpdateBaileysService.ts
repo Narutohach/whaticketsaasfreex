@@ -32,11 +32,16 @@ const createOrUpdateBaileysService = async ({
     }
 
     getContacts.push(...contacts);
-    getContacts.sort();
-    getContacts.filter((v, i, a) => a.indexOf(v) === i);
+
+    // Um registro por id; o mais novo (com nome) vence.
+    const byId = new Map<string, any>();
+    getContacts.forEach(c => {
+      if (!c?.id) return;
+      byId.set(c.id, { ...(byId.get(c.id) || {}), ...c });
+    });
 
     const newBaileys = await baileysExists.update({
-      contacts: JSON.stringify(getContacts)
+      contacts: JSON.stringify([...byId.values()])
     });
 
     return newBaileys;

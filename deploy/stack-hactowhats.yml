@@ -1,0 +1,113 @@
+# Stack "hactowhats" (Portainer / Docker Swarm). Depende da stack "banco".
+#
+#   https://whats.hacker.ind.br       -> painel (serviço frontend)
+#   https://api.whats.hacker.ind.br   -> API, Socket.IO, webhooks (serviço backend)
+#     webhook da Meta: https://api.whats.hacker.ind.br/webhooks/meta/whatsapp
+#
+# Mesma imagem nos dois serviços; o argumento escolhe o papel.
+# Variáveis da stack (deploy/hactowhats.env, fora do git):
+#   POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET,
+#   ENCRYPTION_KEY, META_VERIFY_TOKEN, META_APP_SECRET
+
+version: "3.8"
+
+services:
+  backend:
+    image: danielhach/hactowhats:1.43
+    command: ["backend"]
+    # O proxy deste servidor é o nginx do host (o Traefik não roda):
+    # nginx -> 127.0.0.1:8300. Ver deploy/nginx-hactowhats.conf
+    ports:
+      - target: 3000
+        published: 8300
+        mode: host
+    environment:
+      NODE_ENV: production
+      TZ: America/Sao_Paulo
+      PORT: "3000"
+      PROXY_PORT: "443"
+      BACKEND_URL: https://api.whats.hacker.ind.br
+      FRONTEND_URL: https://whats.hacker.ind.br
+      DB_DIALECT: postgres
+      DB_HOST: banco_postgres
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASS: ${POSTGRES_PASSWORD:?carregue deploy/hactowhats.env}
+      DB_NAME: hactowhats
+      REDIS_URI: redis://:${REDIS_PASSWORD:?carregue deploy/hactowhats.env}@banco_redis:6379
+      REDIS_OPT_LIMITER_MAX: "1"
+      REDIS_OPT_LIMITER_DURATION: "3000"
+      JWT_SECRET: ${JWT_SECRET:?carregue deploy/hactowhats.env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?carregue deploy/hactowhats.env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?carregue deploy/hactowhats.env}
+      USER_LIMIT: "999"
+      CONNECTIONS_LIMIT: "999"
+      CLOSED_SEND_BY_ME: "true"
+      CHROME_ARGS: --no-sandbox,--disable-setuid-sandbox
+      META_VERIFY_TOKEN: ${META_VERIFY_TOKEN:?carregue deploy/hactowhats.env}
+      META_APP_SECRET: ${META_APP_SECRET}
+      # Embedded Signup ("Conectar com Facebook"): IDs públicos do app Hacto Desk
+      META_APP_ID: "1108894661743803"
+      META_ES_CONFIG_ID: "1124333663911509"
+      GERENCIANET_SANDBOX: "true"
+    volumes:
+      - public:/usr/src/app/public
+    networks:
+      - minha_rede
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 2048M
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=minha_rede
+        - traefik.http.routers.hactowhats_api.rule=Host(`api.whats.hacker.ind.br`)
+        - traefik.http.routers.hactowhats_api.entrypoints=websecure
+        - traefik.http.routers.hactowhats_api.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.hactowhats_api.service=hactowhats_api
+        - traefik.http.services.hactowhats_api.loadbalancer.server.port=3000
+        - traefik.http.services.hactowhats_api.loadbalancer.passHostHeader=true
+
+  frontend:
+    image: danielhach/hactowhats:1.43
+    command: ["frontend"]
+    ports:
+      - target: 3250
+        published: 8250
+        mode: host
+    environment:
+      REACT_APP_BACKEND_URL: https://api.whats.hacker.ind.br
+      REACT_APP_HOURS_CLOSE_TICKETS_AUTO: "24"
+    networks:
+      - minha_rede
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 256M
+      labels:
+        - traefik.enable=true
+        - traefik.docker.network=minha_rede
+        - traefik.http.routers.hactowhats_web.rule=Host(`whats.hacker.ind.br`)
+        - traefik.http.routers.hactowhats_web.entrypoints=websecure
+        - traefik.http.routers.hactowhats_web.tls.certresolver=letsencryptresolver
+        - traefik.http.routers.hactowhats_web.service=hactowhats_web
+        - traefik.http.services.hactowhats_web.loadbalancer.server.port=3250
+
+volumes:
+  public:
+    name: hactowhats_public
+
+networks:
+  minha_rede:
+    external: true
+    name: minha_rede

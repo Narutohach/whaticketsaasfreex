@@ -1,22 +1,65 @@
-/* Adicione as regras CSS para ocultar os ícones */
 .event-container {
-    position: relative;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  
-  .delete-icon,
-  .edit-icon {
-    opacity: 0;
-    transition: opacity 0.3s;
-    margin-left: 5px; /* Adicione margem à esquerda */
-    z-index: 1; /* Garante que os ícones apareçam sobre o evento */
-  }
-  
-  .event-container:hover .delete-icon,
-  .event-container:hover .edit-icon {
-    opacity: 1;
-  }
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.event-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.event-time-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.2);
+  flex-shrink: 0;
+}
+
+.event-completed-pill {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.25);
+  color: #a7f3d0;
+  flex-shrink: 0;
+}
+
+.event-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.delete-icon,
+.edit-icon {
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.15s ease;
+  font-size: 16px !important;
+  z-index: 2;
+}
+
+.delete-icon:hover,
+.edit-icon:hover {
+  transform: scale(1.15);
+}
+
+.event-container:hover .delete-icon,
+.event-container:hover .edit-icon {
+  opacity: 1;
+}
   

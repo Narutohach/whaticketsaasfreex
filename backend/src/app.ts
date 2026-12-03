@@ -60,7 +60,16 @@ app.use(cookieParser());
 app.use(express.json());
 app.use(Sentry.Handlers.requestHandler());
 app.use(companyMediaRoutes);
-app.use("/public", express.static(uploadConfig.directory));
+// Mesma razão do CompanyMediaController: áudio/vídeo tocado direto pelo
+// painel (outro domínio) precisa poder ser carregado sem CORS.
+app.use(
+  "/public",
+  express.static(uploadConfig.directory, {
+    setHeaders: res => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    }
+  })
+);
 app.use(routes);
 
 app.use(Sentry.Handlers.errorHandler());

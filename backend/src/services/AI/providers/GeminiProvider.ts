@@ -1,4 +1,5 @@
 import https from "https";
+import fs from "fs";
 import { AIError, AIErrorCode } from "../AIError";
 import { AIMessage, AIProvider, GenerateTextInput, GenerateTextResult } from "../AIProvider";
 
@@ -14,7 +15,7 @@ export class GeminiProvider implements AIProvider {
 
   constructor(config: GeminiConfig) {
     this.apiKey = config.apiKey;
-    this.defaultModel = config.defaultModel || "gemini-1.5-flash";
+    this.defaultModel = config.defaultModel || "gemini-3.6-flash";
   }
 
   private mapError(err: any): AIError {
@@ -124,6 +125,36 @@ export class GeminiProvider implements AIProvider {
         totalTokens,
         model
       };
+    } catch (err: any) {
+      if (err instanceof AIError) throw err;
+      throw this.mapError(err);
+    }
+  }
+
+  /**
+   * Gemini não tem endpoint de transcrição separado: o áudio vai inline
+   * (base64) no generateContent do próprio modelo configurado, com instrução
+   * para devolver só a transcrição literal.
+   */
+  async transcribeAudio(filePath: string, model?: string): Promise<string> {
+    try {
+      const buffer = await fs.promises.readFile(filePath);
+      const ext = (filePath.split(".").pop() || "").toLowerCase();
+      const mimeType =
+        ext === "mp3" ? "audio/mpeg" : ext === "wav" ? "audio/wav" : ext === "m4a" ? "audio/mp4" : "audio/ogg";
+      const response = await this.makeRequest(model || this.defaultModel, {
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: "Transcreva este áudio literalmente, no idioma falado. Responda só com a transcrição." },
+              { inline_data: { mime_type: mimeType, data: buffer.toString("base64") } }
+            ]
+          }
+        ],
+        generationConfig: { temperature: 0 }
+      });
+      return String(response.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
     } catch (err: any) {
       if (err instanceof AIError) throw err;
       throw this.mapError(err);

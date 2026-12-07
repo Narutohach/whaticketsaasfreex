@@ -3,7 +3,9 @@ import {
   initFakeWASocket,
   initMetaWASocket,
   getWbot,
-  generateFakeWhatsappNumber
+  generateFakeWhatsappNumber,
+  claimSessionStart,
+  releaseSessionStart
 } from "../../libs/wbot";
 import { buildMetaProvider, isMetaProvider } from "../Channels/MetaSocketAdapter";
 import Whatsapp from "../../models/Whatsapp";
@@ -18,7 +20,22 @@ export const StartWhatsAppSession = async (
   whatsapp: Whatsapp,
   companyId: number
 ): Promise<void> => {
-  await whatsapp.update({ status: "OPENING" });
+  // Baileys: no máximo um socket por conexão. A reserva precisa acontecer
+  // antes do primeiro await, senão dois cliques próximos passam juntos.
+  const isBaileys = !isMetaProvider(whatsapp.provider) && whatsapp.provider !== "fake";
+  if (isBaileys && !claimSessionStart(whatsapp.id)) {
+    logger.warn(
+      `Início da sessão ${whatsapp.name} ignorado: já existe uma sessão iniciando ou conectada para esta conexão`
+    );
+    return;
+  }
+
+  try {
+    await whatsapp.update({ status: "OPENING" });
+  } catch (err) {
+    if (isBaileys) releaseSessionStart(whatsapp.id);
+    throw err;
+  }
 
   const io = getIO();
   io.to(`company-${companyId}-mainchannel`).emit(`company-${companyId}-whatsappSession`, {

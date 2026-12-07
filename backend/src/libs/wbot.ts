@@ -32,6 +32,7 @@ import {
   SLOW_RETRY_DELAY_MS,
   describeDisconnect
 } from "../helpers/ReconnectBackoff";
+import { SessionStartGuard } from "../helpers/SessionStartGuard";
 import { Boom } from "@hapi/boom";
 import AppError from "../errors/AppError";
 import { getIO } from "./socket";
@@ -95,6 +96,37 @@ const sessions: Session[] = [];
 const retriesQrCodeMap = new Map<number, number>();
 const reconnectAttemptsMap = new Map<number, number>();
 const slowRetryTimers = new Map<number, NodeJS.Timeout>();
+const sessionGuard = new SessionStartGuard<Session>();
+
+/**
+ * Reserva o início de uma sessão Baileys. Chamar de forma síncrona, antes de
+ * qualquer await. false = já existe sessão iniciando ou conectada para esta
+ * conexão, e um segundo socket só faria os dois se derrubarem ("replaced").
+ */
+export const claimSessionStart = (whatsappId: number): boolean =>
+  sessionGuard.claim(whatsappId);
+
+export const releaseSessionStart = (whatsappId: number): void =>
+  sessionGuard.release(whatsappId);
+
+/**
+ * Encerra o socket vivo de propósito (ex.: "Novo QR CODE"). Ele sai do guarda
+ * antes de fechar, então o fechamento é tratado como de socket antigo e não
+ * agenda reconexão.
+ */
+export const stopLiveSocket = (whatsappId: number): void => {
+  const socket = sessionGuard.get(whatsappId);
+  sessionGuard.detach(whatsappId);
+  clearSlowRetry(whatsappId);
+  reconnectAttemptsMap.delete(whatsappId);
+  const index = sessions.findIndex(s => s.id === whatsappId);
+  if (index !== -1) sessions.splice(index, 1);
+  try {
+    socket?.ws?.close();
+  } catch (err) {
+    logger.warn(err, `Falha ao fechar socket da conexão ${whatsappId}`);
+  }
+};
 
 const clearSlowRetry = (whatsappId: number): void => {
   const timer = slowRetryTimers.get(whatsappId);
@@ -379,7 +411,10 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           where: { id: whatsapp.id }
         });
 
-        if (!whatsappUpdate) return;
+        if (!whatsappUpdate) {
+          sessionGuard.release(whatsapp.id);
+          return;
+        }
 
         const { id, name, provider } = whatsappUpdate;
 
@@ -425,6 +460,9 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
 		  transactionOpts: { maxCommitRetries: 10, delayBetweenTriesMs: 3000 },
           shouldIgnoreJid: jid => isJidBroadcast(jid),
         });
+        // Daqui em diante este é o socket vivo da conexão (ver SessionStartGuard).
+        const thisSocket = wsocket;
+        sessionGuard.attach(id, thisSocket);
 
         // Ponto único de saída de mídia do Baileys: com `{ url }` ele baixaria
         // qualquer URL (inclusive internas) ou leria qualquer arquivo do disco.
@@ -485,6 +523,30 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
             const disconect = (lastDisconnect?.error as Boom)?.output?.statusCode;
 
             if (connection === "close") {
+              // Socket antigo (substituído ou encerrado de propósito): não
+              // reconecta nem remove a sessão registrada, que pode ser de outro socket.
+              if (!sessionGuard.detach(id, thisSocket)) {
+                logger.warn(`Socket antigo da sessão ${name} fechou; ignorado (${describeDisconnect(lastDisconnect)})`);
+                return;
+              }
+
+              // 440 = outra instância abriu a mesma sessão. Reconectar na hora
+              // só faz as duas se derrubarem em laço; tenta de novo devagar.
+              if (disconect === DisconnectReason.connectionReplaced) {
+                logger.error(
+                  `Sessão ${name} substituída por outra conexão com as mesmas credenciais (440); status DISCONNECTED, nova tentativa em ${SLOW_RETRY_DELAY_MS / 60000} min`
+                );
+                removeWbot(id, false);
+                reconnectAttemptsMap.delete(id);
+                await whatsapp.update({ status: "DISCONNECTED" });
+                io.to(`company-${whatsapp.companyId}-mainchannel`).emit(`company-${whatsapp.companyId}-whatsappSession`, {
+                  action: "update",
+                  session: serializeWhatsappForSocket(whatsapp)
+                });
+                scheduleSlowRetry(id, name);
+                return;
+              }
+
               if (disconect === 403) {
                 await whatsapp.update({ status: "PENDING", session: "", number: "" });
                 removeWbot(id, false);
@@ -568,6 +630,14 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                     session: serializeWhatsappForSocket(whatsapp)
                   });
                   removeWbot(id, false);
+                  // Fecha de fato o socket (antes ficava aberto, sem registro).
+                  // Sai do guarda primeiro: o fechamento não agenda reconexão.
+                  sessionGuard.detach(id, thisSocket);
+                  try {
+                    thisSocket.ws?.close();
+                  } catch (closeErr) {
+                    logger.warn(closeErr, `Falha ao fechar socket duplicado da sessão ${name}`);
+                  }
                   reject(new AppError("ERR_WAPP_DUPLICATE_NUMBER"));
                   return;
                 }
@@ -581,9 +651,12 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
               const sessionIndex = sessions.findIndex(
                 s => s.id === whatsapp.id
               );
+              wsocket.id = whatsapp.id;
               if (sessionIndex === -1) {
-                wsocket.id = whatsapp.id;
                 sessions.push(wsocket);
+              } else if (sessions[sessionIndex] !== wsocket) {
+                // Sobrou registro de um socket anterior: o atual é este.
+                sessions[sessionIndex] = wsocket;
               }
 
               resolve(wsocket);
@@ -601,6 +674,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                   action: "update",
                   session: serializeWhatsappForSocket(whatsapp)
                 });
+                sessionGuard.detach(id, thisSocket);
                 wsocket.ev.removeAllListeners("connection.update");
                 wsocket.ws.close();
                 wsocket = null;
@@ -690,8 +764,16 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         );
 
         store.bind(wsocket.ev);
-      })();
+      })().catch(error => {
+        // Falhou antes de o socket existir (banco, versão do WA, authState):
+        // libera a reserva para um novo início poder acontecer.
+        if (!sessionGuard.get(whatsapp.id)) sessionGuard.release(whatsapp.id);
+        Sentry.captureException(error);
+        logger.error(error, `Falha ao iniciar sessão da conexão ${whatsapp.id}`);
+        reject(error);
+      });
     } catch (error) {
+      sessionGuard.release(whatsapp.id);
       Sentry.captureException(error);
       console.log(error);
       reject(error);

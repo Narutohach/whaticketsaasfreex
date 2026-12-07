@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { getWbot } from "../libs/wbot";
+import { getWbot, stopLiveSocket } from "../libs/wbot";
 import ShowWhatsAppService from "../services/WhatsappService/ShowWhatsAppService";
 import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
 import UpdateWhatsAppService from "../services/WhatsappService/UpdateWhatsAppService";
@@ -21,6 +21,10 @@ const update = async (req: Request, res: Response): Promise<Response> => {
   const whatsapp = await ShowWhatsAppService(whatsappId, companyId);
 
   await whatsapp.update({ session: "" });
+
+  // "Novo QR CODE": o pedido é recomeçar do zero, então encerra o socket que
+  // ainda estiver vivo (senão o início seria ignorado por já haver sessão).
+  stopLiveSocket(whatsapp.id);
 
   await StartWhatsAppSession(whatsapp, companyId);
 

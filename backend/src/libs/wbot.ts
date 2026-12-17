@@ -424,6 +424,10 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           return;
         }
 
+        // Usa sempre o registro recém-lido do banco (com `session` atual) em
+        // todas as etapas seguintes, inclusive no authState e nas reconexões.
+        whatsapp = whatsappUpdate;
+
         const { id, name, provider } = whatsappUpdate;
 
         const { version, isLatest } = await fetchLatestBaileysVersion();
@@ -597,17 +601,25 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                 });
               }
 
-              // 515 logo depois de ler o QR: reabre na hora, sem contar como
-              // falha nem esperar o backoff (ver isRestartRequired).
+              // 515 logo depois de ler o QR: garante que as credenciais novas já
+              // estão gravadas no banco e reabre na hora, sem contar como falha
+              // nem esperar o backoff (ver isRestartRequired).
               if (isRestartRequired(disconect)) {
                 logger.info(`Sessão ${name}: pareamento aceito, WhatsApp pediu reinício (515); reabrindo já`);
+                await saveState();
                 removeWbot(id, false);
                 reconnectAttemptsMap.delete(id);
-                setTimeout(() => StartWhatsAppSession(whatsapp, whatsapp.companyId), RESTART_REQUIRED_DELAY_MS);
+                retriesQrCodeMap.delete(id);
+                setTimeout(() => {
+                  StartWhatsAppSession(whatsapp, whatsapp.companyId).catch(err =>
+                    logger.error(err, `Falha ao reabrir sessão ${name} após 515`)
+                  );
+                }, RESTART_REQUIRED_DELAY_MS);
                 return;
               }
 
               if (disconect !== DisconnectReason.loggedOut) {
+                await saveState.flush();
                 removeWbot(id, false);
 
                 const attempt = reconnectAttemptsMap.get(id) ?? 0;
@@ -645,6 +657,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
 
             if (connection === "open") {
               reconnectAttemptsMap.delete(id);
+              retriesQrCodeMap.delete(id);
               clearSlowRetry(id);
               markConnectionOpened(id);
 

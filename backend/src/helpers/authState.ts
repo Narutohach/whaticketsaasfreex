@@ -35,9 +35,13 @@ export const flushAllAuthStates = async (): Promise<void> => {
  * chaves. A sessão voltava com chaves antigas — "Bad MAC", "Over 2000 messages
  * into the future" — e a conexão parava de receber mensagens.
  */
+export type SerializedSaver = (() => Promise<void>) & {
+  flush: () => Promise<void>;
+};
+
 export const createSerializedSaver = (
   write: () => Promise<void>
-): (() => Promise<void>) => {
+): SerializedSaver => {
   let running: Promise<void> | null = null;
   let dirty = false;
 
@@ -48,7 +52,7 @@ export const createSerializedSaver = (
     }
   };
 
-  return () => {
+  const save = (() => {
     dirty = true;
     if (!running) {
       running = loop().finally(() => {
@@ -58,22 +62,38 @@ export const createSerializedSaver = (
       pendingSaves.add(running);
     }
     return running;
+  }) as SerializedSaver;
+
+  save.flush = async () => {
+    while (running) {
+      await running;
+    }
   };
+
+  return save;
 };
 
 const authState = async (
   whatsapp: Whatsapp
-): Promise<{ state: AuthenticationState; saveState: () => Promise<void> }> => {
+): Promise<{ state: AuthenticationState; saveState: SerializedSaver }> => {
   let creds: AuthenticationCreds;
   let keys: any = {};
 
   const writeState = async () => {
     try {
       // O texto é montado na hora da gravação: sempre o estado mais recente.
+      const serialized = JSON.stringify({ creds, keys }, BufferJSON.replacer, 0);
       await Whatsapp.update(
-        { session: JSON.stringify({ creds, keys }, BufferJSON.replacer, 0) },
+        { session: serialized },
         { where: { id: whatsapp.id } }
       );
+      // Mantém a instância em memória sincronizada sem sujar outros campos,
+      // pois reconexões (ex.: 515 após ler o QR) podem reaproveitá-la.
+      if (typeof whatsapp.setDataValue === "function") {
+        whatsapp.setDataValue("session", serialized);
+      } else {
+        (whatsapp as any).session = serialized;
+      }
     } catch (error) {
       // Nunca logar o objeto de erro inteiro: o erro do Sequelize traz o SQL e os
       // parametros da query, ou seja, a sessao/credenciais do Baileys por completo.
@@ -92,7 +112,7 @@ const authState = async (
   if (whatsapp.session && whatsapp.session !== null) {
     const result = JSON.parse(whatsapp.session, BufferJSON.reviver);
     creds = result.creds;
-    keys = result.keys;
+    keys = result.keys || {};
   } else {
     creds = initAuthCreds();
     keys = {};

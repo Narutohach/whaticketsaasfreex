@@ -61,4 +61,30 @@ describe("authState — gravação em série", () => {
     await flushed;
     expect(done).toBe(true);
   });
+
+  it("flush() resolve imediato sem gravar quando ocioso e aguarda gravação em andamento", async () => {
+    const write = jest.fn();
+    const gate = deferred();
+    write.mockImplementationOnce(() => gate.promise);
+
+    const save = createSerializedSaver(write);
+
+    // Sem gravações pendentes, flush não dispara escrita nova.
+    await save.flush();
+    expect(write).not.toHaveBeenCalled();
+
+    save();
+    let flushedResolved = false;
+    const flushPromise = save.flush().then(() => {
+      flushedResolved = true;
+    });
+
+    await new Promise(r => setImmediate(r));
+    expect(flushedResolved).toBe(false);
+
+    gate.resolve();
+    await flushPromise;
+    expect(flushedResolved).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 });

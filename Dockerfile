@@ -21,7 +21,13 @@ WORKDIR /src
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci
 COPY backend/ ./
-RUN npm run build && npm prune --omit=dev
+RUN npm run build
+
+FROM node:24.20.0 AS backend-deps
+WORKDIR /src
+ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
+COPY backend/package.json backend/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM node:24.20.0
 
@@ -47,7 +53,7 @@ ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
 # Backend
 WORKDIR /usr/src/app
 COPY --from=backend-build /src/package.json /src/package-lock.json /src/.sequelizerc ./
-COPY --from=backend-build /src/node_modules ./node_modules
+COPY --from=backend-deps /src/node_modules ./node_modules
 COPY --from=backend-build /src/dist ./dist
 COPY backend/public ./public
 COPY backend/add-env-vars.sh ./add-env-vars.sh

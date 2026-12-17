@@ -272,10 +272,10 @@ const QrcodeModal = ({ open, onClose, whatsAppId }) => {
     socket.on(`company-${companyId}-whatsappSession`, (data) => {
       if (data.action === "update" && data.session.id === whatsAppId) {
         setQrCode(data.session.qrcode);
-      }
 
-      if (data.action === "update" && data.session.qrcode === "") {
-        onClose();
+        if (data.session.qrcode === "") {
+          onClose();
+        }
       }
     });
 

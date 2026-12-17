@@ -11,7 +11,9 @@ import makeWASocket, {
   isJidBroadcast,
   WAMessageKey,
   jidNormalizedUser,
-  CacheStore
+  CacheStore,
+  proto,
+  NACK_REASONS
 } from "@whiskeysockets/baileys";
 import { makeInMemoryStore } from '@rodrigogs/baileys-store';
 import { Op } from "sequelize";
@@ -33,6 +35,7 @@ import {
   describeDisconnect
 } from "../helpers/ReconnectBackoff";
 import { SessionStartGuard } from "../helpers/SessionStartGuard";
+import { UndecryptableMessageGuard } from "../helpers/UndecryptableMessageGuard";
 import { Boom } from "@hapi/boom";
 import AppError from "../errors/AppError";
 import { getIO } from "./socket";
@@ -97,6 +100,8 @@ const retriesQrCodeMap = new Map<number, number>();
 const reconnectAttemptsMap = new Map<number, number>();
 const slowRetryTimers = new Map<number, NodeJS.Timeout>();
 const sessionGuard = new SessionStartGuard<Session>();
+// Por conexão (não por socket): a contagem precisa sobreviver às reconexões.
+const undecryptableGuards = new Map<number, UndecryptableMessageGuard<any>>();
 
 /**
  * Reserva o início de uma sessão Baileys. Chamar de forma síncrona, antes de
@@ -463,6 +468,36 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         // Daqui em diante este é o socket vivo da conexão (ver SessionStartGuard).
         const thisSocket = wsocket;
         sessionGuard.attach(id, thisSocket);
+
+        // Mensagem que nunca descriptografa: depois do limite responde ao
+        // servidor com ack de erro, senão ele derruba o stream a cada ~50 min
+        // e a reentrega para sempre. Ver helpers/UndecryptableMessageGuard.ts.
+        let undecryptable = undecryptableGuards.get(id);
+        if (!undecryptable) {
+          undecryptable = new UndecryptableMessageGuard<any>();
+          undecryptableGuards.set(id, undecryptable);
+        }
+        const msgGuard = undecryptable;
+        (thisSocket.ws as any)?.on?.("CB:message", (node: any) => {
+          msgGuard.rememberNode(node?.attrs?.id, node);
+        });
+        thisSocket.ev.on("messages.upsert", ({ messages }) => {
+          for (const m of messages || []) {
+            const msgId = m?.key?.id;
+            if (m?.messageStubType !== proto.WebMessageInfo.StubType.CIPHERTEXT) {
+              if (m?.message) msgGuard.recordSuccess(msgId);
+              continue;
+            }
+            const { count, nodeToNack } = msgGuard.recordFailure(msgId);
+            if (!nodeToNack) continue;
+            logger.warn(
+              `Sessão ${name}: mensagem ${msgId} (fromMe=${!!m.key?.fromMe}) não descriptografou após ${count} tentativas (${m.messageStubParameters?.[0] || "?"}); respondendo ao servidor com ack de erro para descartá-la`
+            );
+            thisSocket
+              .sendMessageAck(nodeToNack, NACK_REASONS.UnhandledError)
+              .catch(err => logger.warn(err, `Falha ao enviar ack de erro da mensagem ${msgId}`));
+          }
+        });
 
         // Ponto único de saída de mídia do Baileys: com `{ url }` ele baixaria
         // qualquer URL (inclusive internas) ou leria qualquer arquivo do disco.

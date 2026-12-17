@@ -12,6 +12,8 @@ import fs from "fs";
 import path from "path";
 import { verify } from "jsonwebtoken";
 import User from "../models/User";
+import Setting from "../models/Setting";
+import { COMPANY_API_KEY_SETTING, generateCompanyApiKey } from "../helpers/CompanyApiKey";
 import CreateCompanyService from "../services/CompanyService/CreateCompanyService";
 import DeleteCompanyService from "../services/CompanyService/DeleteCompanyService";
 import FindAllCompaniesService from "../services/CompanyService/FindAllCompaniesService";
@@ -319,4 +321,35 @@ export const indexPlan = async (req: Request, res: Response): Promise<Response> 
 
   const companies = await ListCompaniesPlanService();
   return res.json({ companies });
+};
+
+/**
+ * Gera a chave da API v1 (/api/v1) de uma empresa. Trocar a chave invalida a
+ * anterior na hora. Só o hash fica no banco; a chave volta apenas nesta resposta.
+ */
+export const generateApiKey = async (req: Request, res: Response): Promise<Response> => {
+  const companyId = Number(req.params.id);
+  const company = await Company.findByPk(companyId, { attributes: ["id", "name"] });
+  if (!company) {
+    throw new AppError("ERR_NO_COMPANY_FOUND", 404);
+  }
+
+  const { key, hash } = generateCompanyApiKey(company.id);
+  const [setting, created] = await Setting.findOrCreate({
+    where: { companyId: company.id, key: COMPANY_API_KEY_SETTING },
+    defaults: { companyId: company.id, key: COMPANY_API_KEY_SETTING, value: hash }
+  });
+  if (!created) {
+    await setting.update({ value: hash });
+  }
+
+  await registerAudit(req, {
+    action: created ? "company.api_key.create" : "company.api_key.rotate",
+    entity: "company",
+    entityId: company.id,
+    metadata: { name: company.name },
+    companyId: company.id
+  });
+
+  return res.status(201).json({ key });
 };

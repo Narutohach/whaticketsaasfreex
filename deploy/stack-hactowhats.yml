@@ -13,7 +13,7 @@ version: "3.8"
 
 services:
   backend:
-    image: danielhach/hactowhats:1.46
+    image: danielhach/hactowhats:1.47
     command: ["backend"]
     # O proxy deste servidor é o nginx do host (o Traefik não roda):
     # nginx -> 127.0.0.1:8300. Ver deploy/nginx-hactowhats.conf
@@ -74,7 +74,7 @@ services:
         - traefik.http.services.hactowhats_api.loadbalancer.passHostHeader=true
 
   frontend:
-    image: danielhach/hactowhats:1.46
+    image: danielhach/hactowhats:1.47
     command: ["frontend"]
     ports:
       - target: 3250

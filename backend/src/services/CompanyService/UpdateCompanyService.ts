@@ -51,22 +51,22 @@ const UpdateCompanyService = async (
 const plan = await Plan.findByPk(planId);
 
 if (!plan) {
-  throw new Error("Plano Não Encontrado.");
+  throw new AppError("ERR_PLAN_NOT_FOUND", 404);
 }
 
 
   // 5. Atualizar a única invoice com status "open" existente, baseada no companyId.
   const openInvoice = openInvoices[0];
   
+  // Empresas criadas pelo cadastro (ou de uso interno, sem cobrança) podem
+  // não ter fatura em aberto. Antes isso derrubava a edição com 500 e não dava
+  // para trocar plano nem vencimento pela tela de Empresas.
   if (openInvoice) {
     await openInvoice.update({
       value: plan.value,
       detail: plan.name,
       dueDate: dueDate,
     });
-  
-  } else {
-    throw new Error("Nenhuma fatura em aberto para este cliente!");
   }
 
   await company.update({

@@ -18,9 +18,10 @@ const checker = async (number: string, wbot: any) => {
 
 const CheckContactNumber = async (
   number: string,
-  companyId: number
+  companyId: number,
+  whatsappId?: number
 ): Promise<IOnWhatsapp> => {
-  const { wbot } = await GetContactCheckWbot(companyId);
+  const { wbot } = await GetContactCheckWbot(companyId, whatsappId);
   const isNumberExit = await checker(number, wbot);
 
   if (!isNumberExit?.exists) {

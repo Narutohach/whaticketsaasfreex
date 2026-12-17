@@ -19,6 +19,8 @@ companyRoutes.get("/companies", isAuth, isSuper, CompanyController.index);
 companyRoutes.get("/companies/:id", isAuth, CompanyController.show);
 companyRoutes.post("/companies", isAuth, isSuper, CompanyController.store);
 companyRoutes.put("/companies/:id", isAuth, isSuper, CompanyController.update);
+// Gera (ou troca) a chave da API v1 da empresa. Só super; a chave aparece uma vez.
+companyRoutes.post("/companies/:id/api-key", isAuth, isSuper, CompanyController.generateApiKey);
 companyRoutes.put("/companies/:id/schedules",isAuth,CompanyController.updateSchedules);
 companyRoutes.delete("/companies/:id", isAuth, isSuper, CompanyController.remove);
 companyRoutes.post(

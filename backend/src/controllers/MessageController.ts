@@ -191,11 +191,13 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
 
     const companyId = whatsapp.companyId;
 
-    const CheckValidNumber = await CheckContactNumber(numberToTest, companyId);
+    // Valida e busca a foto pela própria conexão do envio (ver GetContactCheckWbot).
+    const CheckValidNumber = await CheckContactNumber(numberToTest, companyId, whatsapp.id);
     const number = CheckValidNumber.jid.replace(/\D/g, "");
     const profilePicUrl = await GetProfilePicUrl(
       number,
-      companyId
+      companyId,
+      whatsapp.id
     );
     const contactData = {
       name: `${number}`,

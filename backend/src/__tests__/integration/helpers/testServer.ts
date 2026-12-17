@@ -12,7 +12,10 @@ jest.mock("../../../libs/wbot", () => ({
   }),
   removeWbot: jest.fn(),
   restartWbot: jest.fn(),
-  initWASocket: jest.fn()
+  initWASocket: jest.fn(),
+  claimSessionStart: jest.fn(() => true),
+  releaseSessionStart: jest.fn(),
+  stopLiveSocket: jest.fn()
 }));
 
 jest.mock("../../../queues", () => ({

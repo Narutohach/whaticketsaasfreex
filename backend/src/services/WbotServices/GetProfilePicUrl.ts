@@ -3,20 +3,27 @@ import { getWbot } from "../../libs/wbot";
 
 const GetProfilePicUrl = async (
   number: string,
-  companyId: number
+  companyId: number,
+  whatsappId?: number
 ): Promise<string> => {
-  const defaultWhatsapp = await GetDefaultWhatsApp(companyId);
+  const fallback = `${process.env.FRONTEND_URL}/nopicture.png`;
 
-  const wbot = getWbot(defaultWhatsapp.id);
-
-  let profilePicUrl: string;
+  let wbot;
   try {
-    profilePicUrl = await wbot.profilePictureUrl(`${number}@s.whatsapp.net`);
+    // Com conexão informada usa ela; sem, a padrão da empresa (como antes).
+    wbot = whatsappId
+      ? getWbot(whatsappId)
+      : getWbot((await GetDefaultWhatsApp(companyId)).id);
   } catch (error) {
-    profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+    if (!whatsappId) throw error;
+    return fallback;
   }
 
-  return profilePicUrl;
+  try {
+    return await wbot.profilePictureUrl(`${number}@s.whatsapp.net`);
+  } catch (error) {
+    return fallback;
+  }
 };
 
 export default GetProfilePicUrl;

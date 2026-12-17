@@ -40,6 +40,7 @@ import flowRoutes from "./flowRoutes";
 import pabxRoutes from "./pabxRoutes";
 import fakeWhatsappRoutes from "./fakeWhatsappRoutes";
 import chatImportRoutes from "./chatImportRoutes";
+import externalApiRoutes from "./externalApiRoutes";
 
 const routes = Router();
 
@@ -83,5 +84,6 @@ routes.use(flowRoutes);
 routes.use(pabxRoutes);
 routes.use(fakeWhatsappRoutes);
 routes.use(chatImportRoutes);
+routes.use(externalApiRoutes);
 
 export default routes;

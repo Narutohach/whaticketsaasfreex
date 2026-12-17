@@ -12,10 +12,9 @@ import GetDefaultWhatsApp from "./GetDefaultWhatsApp";
  * na conexão padrão quando não houver nenhuma Baileys disponível.
  */
 const GetContactCheckWbot = async (
-  companyId: number
+  companyId: number,
+  preferredWhatsappId?: number
 ): Promise<{ whatsapp: Whatsapp; wbot: Session }> => {
-  const defaultWhatsapp = await GetDefaultWhatsApp(companyId);
-
   const isBaileys = (w: Whatsapp) => !w.provider || w.provider === "baileys";
 
   const tryGet = (w: Whatsapp): Session | null => {
@@ -25,6 +24,21 @@ const GetContactCheckWbot = async (
       return null;
     }
   };
+
+  // Quem envia por uma conexão específica (API por token de conexão ou
+  // /api/v1) valida o número por ela mesma: numa empresa com várias conexões
+  // de clientes diferentes, a padrão pode ser o número de outro cliente.
+  if (preferredWhatsappId) {
+    const preferred = await Whatsapp.findOne({
+      where: { id: preferredWhatsappId, companyId }
+    });
+    if (preferred && isBaileys(preferred)) {
+      const wbot = tryGet(preferred);
+      if (wbot) return { whatsapp: preferred, wbot };
+    }
+  }
+
+  const defaultWhatsapp = await GetDefaultWhatsApp(companyId);
 
   if (isBaileys(defaultWhatsapp)) {
     const wbot = tryGet(defaultWhatsapp);

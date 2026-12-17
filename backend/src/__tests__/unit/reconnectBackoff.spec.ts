@@ -3,7 +3,11 @@ import {
   hasExceededReconnectAttempts,
   MAX_RECONNECT_ATTEMPTS,
   SLOW_RETRY_DELAY_MS,
-  describeDisconnect
+  describeDisconnect,
+  isRestartRequired,
+  RESTART_REQUIRED_DELAY_MS,
+  hasExhaustedQrCodes,
+  MAX_QR_CODES
 } from "../../helpers/ReconnectBackoff";
 
 describe("ReconnectBackoff Helper", () => {
@@ -74,5 +78,34 @@ describe("ReconnectBackoff Helper", () => {
 
   it("slow retry runs every 5 minutes", () => {
     expect(SLOW_RETRY_DELAY_MS).toBe(5 * 60 * 1000);
+  });
+
+  describe("isRestartRequired (515 depois de ler o QR)", () => {
+    it("reconhece o pedido de reinício do pareamento", () => {
+      expect(isRestartRequired(515)).toBe(true);
+    });
+
+    it("não confunde com quedas de verdade", () => {
+      for (const code of [401, 403, 408, 428, 440, 500, 503, undefined]) {
+        expect(isRestartRequired(code)).toBe(false);
+      }
+    });
+
+    it("reabre bem antes do backoff mais curto", () => {
+      expect(RESTART_REQUIRED_DELAY_MS).toBeLessThan(calculateReconnectDelay(0, () => 0));
+    });
+  });
+
+  describe("hasExhaustedQrCodes", () => {
+    it("continua mostrando QR até o limite", () => {
+      expect(hasExhaustedQrCodes(undefined)).toBe(false);
+      expect(hasExhaustedQrCodes(0)).toBe(false);
+      expect(hasExhaustedQrCodes(MAX_QR_CODES - 1)).toBe(false);
+    });
+
+    it("desiste depois de 5 QR (~2 min e 20 s)", () => {
+      expect(MAX_QR_CODES).toBe(5);
+      expect(hasExhaustedQrCodes(MAX_QR_CODES)).toBe(true);
+    });
   });
 });

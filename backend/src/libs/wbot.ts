@@ -32,7 +32,10 @@ import {
   hasExceededReconnectAttempts,
   MAX_RECONNECT_ATTEMPTS,
   SLOW_RETRY_DELAY_MS,
-  describeDisconnect
+  describeDisconnect,
+  isRestartRequired,
+  RESTART_REQUIRED_DELAY_MS,
+  hasExhaustedQrCodes
 } from "../helpers/ReconnectBackoff";
 import { SessionStartGuard } from "../helpers/SessionStartGuard";
 import { UndecryptableMessageGuard } from "../helpers/UndecryptableMessageGuard";
@@ -594,6 +597,16 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
                 });
               }
 
+              // 515 logo depois de ler o QR: reabre na hora, sem contar como
+              // falha nem esperar o backoff (ver isRestartRequired).
+              if (isRestartRequired(disconect)) {
+                logger.info(`Sessão ${name}: pareamento aceito, WhatsApp pediu reinício (515); reabrindo já`);
+                removeWbot(id, false);
+                reconnectAttemptsMap.delete(id);
+                setTimeout(() => StartWhatsAppSession(whatsapp, whatsapp.companyId), RESTART_REQUIRED_DELAY_MS);
+                return;
+              }
+
               if (disconect !== DisconnectReason.loggedOut) {
                 removeWbot(id, false);
 
@@ -698,7 +711,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
             }
 
             if (qr !== undefined) {
-              if (retriesQrCodeMap.get(id) && retriesQrCodeMap.get(id) >= 3) {
+              if (hasExhaustedQrCodes(retriesQrCodeMap.get(id))) {
                 await whatsapp.update({
                   status: "DISCONNECTED",
                   qrcode: ""

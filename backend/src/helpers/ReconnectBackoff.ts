@@ -37,3 +37,25 @@ export function describeDisconnect(lastDisconnect: unknown): string {
   if (message) parts.push(`msg=${String(message).slice(0, 200)}`);
   return parts.join(" ");
 }
+
+// Depois que o celular lê o QR, o WhatsApp encerra o socket com 515
+// ("restart required") e espera que ele seja reaberto já com as credenciais
+// novas. É o passo normal do pareamento, não uma queda: esperar o backoff
+// (2 s ou mais, crescendo a cada QR vencido) faz o celular desistir com
+// "Não foi possível conectar".
+export const RESTART_REQUIRED_CODE = 515;
+export const RESTART_REQUIRED_DELAY_MS = 300;
+
+export function isRestartRequired(statusCode: unknown): boolean {
+  return statusCode === RESTART_REQUIRED_CODE;
+}
+
+// Quantos QR uma sessão mostra antes de desistir e ficar DISCONNECTED. O
+// primeiro vale ~60 s e os seguintes ~20 s: 5 QR dão cerca de 2 min e 20 s
+// para a pessoa ler (com 3 eram ~1 min e 40 s, curto para quem vai buscar o
+// celular).
+export const MAX_QR_CODES = 5;
+
+export function hasExhaustedQrCodes(shownQrCodes: number | undefined): boolean {
+  return (shownQrCodes ?? 0) >= MAX_QR_CODES;
+}

@@ -11,7 +11,6 @@ import makeWASocket, {
   isJidBroadcast,
   WAMessageKey,
   jidNormalizedUser,
-  CacheStore,
   proto,
   NACK_REASONS
 } from "@whiskeysockets/baileys";
@@ -45,6 +44,11 @@ import { getIO } from "./socket";
 import { Store } from "./store";
 import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
 import DeleteBaileysService from "../services/BaileysServices/DeleteBaileysService";
+import {
+  FilteringDeviceCache,
+  KeyGuardSocket,
+  withDeviceKeyRetry
+} from "../helpers/DeviceKeyGuard";
 import NodeCache from 'node-cache';
 import Contact from "../models/Contact";
 import Ticket from "../models/Ticket";
@@ -446,7 +450,10 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         const { state, saveState } = await authState(whatsapp);
 
         //const msgRetryCounterCache = new NodeCache();
-        const userDevicesCache: CacheStore = new NodeCache();
+        // Cache de aparelhos que pula os que o servidor recusa na busca de
+        // chaves (ver helpers/DeviceKeyGuard.ts). Antes era criado e nunca
+        // passado ao Baileys.
+        const userDevicesCache = new FilteringDeviceCache();
 
         wsocket = makeWASocket({
           logger: loggerBaileys,
@@ -459,6 +466,7 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
 		  browser: Browsers.appropriate("Desktop"),
           defaultQueryTimeoutMs: undefined,
           msgRetryCounterCache,
+          userDevicesCache,
 		  markOnlineOnConnect: false,
 		  connectTimeoutMs: 25_000,
 		  retryRequestDelayMs: 500,
@@ -509,7 +517,15 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         // Ponto único de saída de mídia do Baileys: com `{ url }` ele baixaria
         // qualquer URL (inclusive internas) ou leria qualquer arquivo do disco.
         // Ver helpers/SafeOutbound.ts.
-        const rawSendMessage = wsocket.sendMessage.bind(wsocket);
+        // Busca de chaves recusada (400) por causa de um aparelho: poda o
+        // aparelho e reenvia. Ver helpers/DeviceKeyGuard.ts.
+        const rawSendMessage = withDeviceKeyRetry(
+          wsocket.sendMessage.bind(wsocket),
+          () => thisSocket as unknown as KeyGuardSocket,
+          userDevicesCache,
+          logger,
+          name
+        );
         wsocket.sendMessage = (async (jid: string, content: any, options?: any) =>
           rawSendMessage(jid, await sanitizeOutgoingMediaContent(content), options)) as typeof wsocket.sendMessage;
 

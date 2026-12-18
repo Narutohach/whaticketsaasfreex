@@ -8,6 +8,7 @@ import Ticket from "../../models/Ticket";
 import PersistSentMessage from "./PersistSentMessage";
 
 import formatBody from "../../helpers/Mustache";
+import describeSendError from "../../helpers/DescribeSendError";
 import { map_msg } from "../../utils/global";
 import { logger } from "../../utils/logger";
 
@@ -132,7 +133,7 @@ const SendWhatsAppMessage = async ({
     // AppError não estende Error: sem isso o motivo real (ex.: erro da Graph
     // API da Meta) some e o log só mostra "ERR_SENDING_WAPP_MSG".
     logger.warn(
-      `Falha ao enviar mensagem do ticket ${ticket.id}: ${err?.message || err?.statusCode || JSON.stringify(err)}`
+      `Falha ao enviar mensagem do ticket ${ticket.id} (conexão ${ticket.whatsappId}, ${number.split("@")[1]}): ${describeSendError(err)}`
     );
     throw new AppError("ERR_SENDING_WAPP_MSG");
   }

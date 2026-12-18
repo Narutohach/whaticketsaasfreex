@@ -10,6 +10,8 @@ import mime from "mime-types";
 
 import convertAudioToOgg from "../../helpers/ConvertAudioToOgg";
 import formatBody from "../../helpers/Mustache";
+import describeSendError from "../../helpers/DescribeSendError";
+import { logger } from "../../utils/logger";
 
 interface Request {
   media: Express.Multer.File;
@@ -157,7 +159,9 @@ const SendWhatsAppMedia = async ({
     return sentMessage;
   } catch (err) {
     Sentry.captureException(err);
-    console.log(err);
+    logger.warn(
+      `Falha ao enviar mídia do ticket ${ticket.id} (conexão ${ticket.whatsappId}): ${describeSendError(err)}`
+    );
     throw new AppError("ERR_SENDING_WAPP_MSG");
   }
 };

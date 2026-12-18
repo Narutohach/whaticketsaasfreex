@@ -100,6 +100,15 @@ export interface KeyGuardSocket {
     ignoreZeroDevices: boolean
   ) => Promise<DeviceEntry[]>;
   assertSessions: (jids: string[], force: boolean) => Promise<boolean>;
+  onWhatsApp?: (
+    ...jids: string[]
+  ) => Promise<{ jid: string; exists: unknown; lid?: unknown }[] | undefined>;
+}
+
+interface PruneResult {
+  blocked: string[];
+  checked: number;
+  primaryRejected: boolean;
 }
 
 const userOf = (jid: string) => jid.split("@")[0].split(":")[0];
@@ -114,9 +123,9 @@ export const pruneRejectedDevices = async (
   sock: KeyGuardSocket,
   cache: FilteringDeviceCache,
   jid: string
-): Promise<{ blocked: string[]; checked: number }> => {
+): Promise<PruneResult> => {
   const meId = sock.authState?.creds?.me?.id;
-  if (!meId) return { blocked: [], checked: 0 };
+  if (!meId) return { blocked: [], checked: 0, primaryRejected: false };
 
   const server = serverOf(jid);
   const isLid = server === "lid";
@@ -135,6 +144,9 @@ export const pruneRejectedDevices = async (
   ];
 
   const blocked: string[] = [];
+  const rejected: DeviceEntry[] = [];
+  let primaryRejected = false;
+  const contactUser = userOf(jid);
   const seen = new Set<string>();
   for (const d of devices) {
     const k = deviceKey(d.user, d.device);
@@ -149,11 +161,25 @@ export const pruneRejectedDevices = async (
       // sessões que já existem não são tocadas.
       await sock.assertSessions([target], false);
     } catch (err) {
-      if (!d.device) continue; // aparelho principal: não dá para pular
-      cache.block(d.user, d.device);
-      blocked.push(`aparelho ${d.device} (${d.user === meUser ? "da conta" : "do contato"})`);
+      if (!d.device) {
+        if (d.user === contactUser) primaryRejected = true;
+        continue; // aparelho principal: não dá para pular
+      }
+      rejected.push(d);
     }
   }
+
+  // Se nem o celular do contato aceita sozinho, o problema não é um aparelho
+  // (é o endereçamento, ex.: a conta exige LID): não bloqueia ninguém.
+  if (primaryRejected) {
+    return { blocked: [], checked: seen.size, primaryRejected };
+  }
+  rejected.forEach(d => {
+    cache.block(d.user, d.device);
+    blocked.push(
+      `aparelho ${d.device} (${d.user === meUser ? "da conta" : "do contato"})`
+    );
+  });
 
   if (blocked.length) {
     const byUser = new Map<string, DeviceEntry[]>();
@@ -162,45 +188,101 @@ export const pruneRejectedDevices = async (
     });
     byUser.forEach((list, user) => cache.set(user, list));
   }
-  return { blocked, checked: seen.size };
+  return { blocked, checked: seen.size, primaryRejected };
 };
 
 type SendFn = (jid: string, content: any, options?: any) => Promise<any>;
 
 /**
- * Envolve o sendMessage: se a busca de chaves for recusada, poda os
- * aparelhos recusados e tenta mais uma vez. Grupos ficam de fora (lá a
- * lista é dos participantes e o custo de testar um a um é alto).
+ * LID do contato pelo telefone (usync com o protocolo de LID). Contas que já
+ * migraram para LID recusam a busca de chaves pelo telefone com 400; pelo
+ * LID passa — é assim que as conversas importadas do histórico funcionam.
+ */
+export const resolveLid = async (
+  sock: KeyGuardSocket,
+  jid: string
+): Promise<string | null> => {
+  if (!sock.onWhatsApp || serverOf(jid) !== "s.whatsapp.net") return null;
+  const [res] = (await sock.onWhatsApp(jid)) || [];
+  const lid = typeof res?.lid === "string" ? userOf(res.lid) : "";
+  return /^\d+$/.test(lid) ? lid : null;
+};
+
+/**
+ * Envolve o sendMessage. Se a busca de chaves for recusada:
+ *  1. contato por telefone: descobre o LID e reenvia pelo LID (e avisa
+ *     `onLidResolved` para o contato passar a usar o LID);
+ *  2. senão, poda os aparelhos recusados — só quando o celular do contato
+ *     aceita sozinho — e tenta mais uma vez.
+ * Grupos ficam de fora (lá a lista é dos participantes).
  */
 export const withDeviceKeyRetry = (
   send: SendFn,
   getSock: () => KeyGuardSocket,
   cache: FilteringDeviceCache,
   log: { warn: (msg: string) => void },
-  label: string
+  label: string,
+  onLidResolved?: (phone: string, lid: string) => Promise<void> | void
 ): SendFn => async (jid, content, options) => {
+  let target = jid;
+  let lastErr: any;
   try {
-    return await send(jid, content, options);
+    return await send(target, content, options);
   } catch (err) {
     if (!isKeyFetchRejection(err) || /@g\.us$/.test(jid)) throw err;
-    let pruned: { blocked: string[]; checked: number };
-    try {
-      pruned = await pruneRejectedDevices(getSock(), cache, jid);
-    } catch (pruneErr: any) {
-      log.warn(
-        `Sessão ${label}: busca de chaves recusada e não deu para testar os aparelhos (${pruneErr?.message || pruneErr})`
-      );
-      throw err;
-    }
-    if (!pruned.blocked.length) {
-      log.warn(
-        `Sessão ${label}: busca de chaves recusada, mas nenhum dos ${pruned.checked} aparelhos falhou sozinho`
-      );
-      throw err;
-    }
-    log.warn(
-      `Sessão ${label}: servidor recusou as chaves de ${pruned.blocked.join(", ")}; reenviando sem ele(s) por ${BLOCK_TTL_S / 60} min`
-    );
-    return send(jid, content, options);
+    lastErr = err;
   }
+
+  let lid: string | null = null;
+  try {
+    lid = await resolveLid(getSock(), jid);
+  } catch (lidErr: any) {
+    log.warn(
+      `Sessão ${label}: busca de chaves recusada e não deu para consultar o LID (${lidErr?.message || lidErr})`
+    );
+  }
+  if (lid) {
+    target = `${lid}@lid`;
+    log.warn(
+      `Sessão ${label}: servidor recusou as chaves pelo telefone; reenviando pelo LID do contato`
+    );
+    try {
+      const sent = await send(target, content, options);
+      try {
+        await onLidResolved?.(userOf(jid), lid);
+      } catch (saveErr: any) {
+        log.warn(
+          `Sessão ${label}: enviado pelo LID, mas não deu para gravar o LID no contato (${saveErr?.message || saveErr})`
+        );
+      }
+      return sent;
+    } catch (err) {
+      if (!isKeyFetchRejection(err)) throw err;
+      lastErr = err;
+    }
+  }
+
+  let pruned: PruneResult;
+  try {
+    pruned = await pruneRejectedDevices(getSock(), cache, target);
+  } catch (pruneErr: any) {
+    log.warn(
+      `Sessão ${label}: busca de chaves recusada e não deu para testar os aparelhos (${pruneErr?.message || pruneErr})`
+    );
+    throw lastErr;
+  }
+  if (!pruned.blocked.length) {
+    log.warn(
+      `Sessão ${label}: busca de chaves recusada${
+        pruned.primaryRejected
+          ? " até para o celular do contato sozinho"
+          : `, mas nenhum dos ${pruned.checked} aparelhos falhou sozinho`
+      }${lid ? " (também pelo LID)" : lid === null ? " (sem LID conhecido)" : ""}`
+    );
+    throw lastErr;
+  }
+  log.warn(
+    `Sessão ${label}: servidor recusou as chaves de ${pruned.blocked.join(", ")}; reenviando sem ele(s) por ${BLOCK_TTL_S / 60} min`
+  );
+  return send(target, content, options);
 };

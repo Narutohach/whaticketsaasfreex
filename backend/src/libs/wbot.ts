@@ -524,7 +524,16 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           () => thisSocket as unknown as KeyGuardSocket,
           userDevicesCache,
           logger,
-          name
+          name,
+          // Contato novo por telefone numa conta que exige LID: passa a usar o
+          // LID (contactJid) e a resposta, que chega pelo LID, cai no mesmo
+          // contato (CreateOrUpdateContactService procura pela coluna lid).
+          async (phone, lid) => {
+            await Contact.update(
+              { lid, isLid: true },
+              { where: { number: phone, companyId: whatsapp.companyId, isGroup: false } }
+            );
+          }
         );
         wsocket.sendMessage = (async (jid: string, content: any, options?: any) =>
           rawSendMessage(jid, await sanitizeOutgoingMediaContent(content), options)) as typeof wsocket.sendMessage;

@@ -83,11 +83,18 @@ describe("pruneRejectedDevices", () => {
     expect(cache.get(CONTACT)).toEqual([{ user: CONTACT, device: 9 }]);
   });
 
-  it("não bloqueia o aparelho principal", async () => {
-    const { sock } = makeSock(CONTACT_JID);
+  it("não bloqueia ninguém se o celular do contato também é recusado", async () => {
+    // Caso real (ticket 107): conta que exige LID recusa TODA busca pelo
+    // telefone; bloquear os outros aparelhos só os tiraria à toa.
+    const { sock } = makeSock();
+    (sock.assertSessions as jest.Mock).mockImplementation(async () => {
+      throw keyRejection();
+    });
     const cache = new FilteringDeviceCache();
     const res = await pruneRejectedDevices(sock, cache, CONTACT_JID);
-    expect(res.blocked).toEqual([]);
+    expect(res).toMatchObject({ blocked: [], primaryRejected: true });
+    expect(cache.isBlocked(CONTACT, 7)).toBe(false);
+    expect(cache.isBlocked(ME, 3)).toBe(false);
   });
 });
 
@@ -109,6 +116,50 @@ describe("withDeviceKeyRetry", () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(log.warn).toHaveBeenCalledWith(
       expect.stringContaining("aparelho 7 (do contato)")
+    );
+  });
+
+  it("reenvia pelo LID quando a conta recusa o telefone e grava o LID", async () => {
+    const { sock } = makeSock();
+    sock.onWhatsApp = jest.fn(async () => [
+      { jid: CONTACT_JID, exists: true, lid: "139874938142766@lid" }
+    ]);
+    const send = jest.fn(async (jid: string) => {
+      if (jid.endsWith("@s.whatsapp.net")) throw keyRejection();
+      return { key: { id: "OK", remoteJid: jid } };
+    });
+    const onLid = jest.fn();
+    const guarded = withDeviceKeyRetry(
+      send,
+      () => sock,
+      new FilteringDeviceCache(),
+      log,
+      "T",
+      onLid
+    );
+
+    const res = await guarded(CONTACT_JID, { text: "oi" });
+    expect(res.key.remoteJid).toBe("139874938142766@lid");
+    expect(onLid).toHaveBeenCalledWith(CONTACT, "139874938142766");
+    expect(sock.assertSessions).not.toHaveBeenCalled();
+  });
+
+  it("sem LID e com o celular recusado, repassa o erro sem bloquear", async () => {
+    const { sock } = makeSock();
+    sock.onWhatsApp = jest.fn(async () => [{ jid: CONTACT_JID, exists: true }]);
+    (sock.assertSessions as jest.Mock).mockImplementation(async () => {
+      throw keyRejection();
+    });
+    const send = jest.fn().mockRejectedValue(keyRejection());
+    await expect(
+      withDeviceKeyRetry(send, () => sock, new FilteringDeviceCache(), log, "T")(
+        CONTACT_JID,
+        {}
+      )
+    ).rejects.toMatchObject({ message: "bad-request" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining("até para o celular do contato sozinho")
     );
   });
 
